@@ -1,0 +1,19 @@
+body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f5f7fa; color: #333; padding: 20px; }
+.container { max-width: 1000px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 15px rgba(0,0,0,0.05); }
+h1 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
+textarea { width: 100%; height: 250px; padding: 15px; border: 1px solid #ddd; border-radius: 5px; font-family: monospace; margin-bottom: 15px; box-sizing: border-box; }
+.btn { padding: 12px 25px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; font-size: 14px; margin-right: 10px; text-decoration: none; display: inline-block; }
+.btn-primary { background: #3498db; color: white; }
+.btn-success { background: #27ae60; color: white; }
+.btn-warning { background: #f39c12; color: white; }
+.btn-danger { background: #e74c3c; color: white; }
+.stats-box { background: #eafaf1; border-left: 5px solid #27ae60; padding: 15px; margin: 20px 0; border-radius: 3px; }
+.info-box { background: #ebf5fb; padding: 15px; margin-bottom: 20px; border-radius: 5px; border-left: 5px solid #3498db; }
+.progress-info { background: #fcf3cf; padding: 8px; margin: 5px 0; border-left: 4px solid #f1c40f; }
+.success-msg { background: #d4edda; padding: 8px; margin: 5px 0; border-left: 4px solid #28a745; }
+.error-msg { background: #f8d7da; padding: 8px; margin: 5px 0; border-left: 4px solid #dc3545; }
+.delay-info { background: #e2e3e5; padding: 8px; margin: 5px 0; color: #666; }
+table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 14px; }
+th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+th { background: #3498db; color: white; }
+tr:nth-child(even) { background: #f9f9f9; }

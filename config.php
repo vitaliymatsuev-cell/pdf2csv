@@ -1,0 +1,47 @@
+<?php
+set_time_limit(0);
+ini_set('display_errors', 1);
+error_reporting(E_ALL);
+session_start();
+
+// Конфигурация поддерживаемых сайтов
+define('SITES', json_encode([
+    'hola' => [
+        'name' => 'HOLA-AUTO.RU',
+        'url_pattern' => 'https://www.hola-auto.ru/production/shock-absorbers/%s/',
+        'brand' => 'HOLA',
+        'parser_class' => 'HolaParser'
+    ],
+    'ween' => [
+        'name' => 'WEEN.RU',
+        'url_pattern' => 'https://ween.ru/product/prof/%s',
+        'brand' => 'WEEN',
+        'parser_class' => 'WeenParser'
+    ]
+]));
+
+// Настройки задержек
+define('MIN_DELAY', 3);
+define('MAX_DELAY', 10);
+
+/**
+ * Получение конфигурации сайта
+ */
+function getSiteConfig($siteKey) {
+    $sites = json_decode(SITES, true);
+    return $sites[$siteKey] ?? null;
+}
+
+/**
+ * Фабрика парсеров
+ */
+function createParser($siteKey) {
+    $config = getSiteConfig($siteKey);
+    if (!$config) return null;
+
+    $class = $config['parser_class'];
+    require_once "parsers/{$class}.php";
+
+    return new $class($config);
+}
+?>
