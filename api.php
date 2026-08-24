@@ -1,0 +1,262 @@
+<?php
+ob_start();
+require_once 'class.parser.php';
+
+error_reporting(0);
+ini_set('display_errors', 0);
+
+while (ob_get_level()) ob_end_clean();
+
+$action = $_POST['action'] ?? $_GET['action'] ?? '';
+
+function sendJson($data) {
+    while (ob_get_level()) ob_end_clean();
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+switch ($action) {
+
+    case 'parse':
+        $site = $_POST['site'] ?? 'hola';
+        $articlesRaw = $_POST['articles'] ?? '';
+
+        $articles = array_filter(array_map('trim', explode("\n", $articlesRaw)));
+        $articles = array_values($articles);
+
+        if (empty($articles)) {
+            sendJson(['ok' => false, 'error' => 'Список артикулов пуст']);
+        }
+
+        $parser = new BatchParser($site);
+        if (!$parser || !$parser->hasParser()) {
+            sendJson(['ok' => false, 'error' => 'Парсер не создан для сайта: ' . $site]);
+        }
+
+        $isApi = ($site === 'goodwill');
+        $results = [];
+        $total = count($articles);
+        $errors = 0;
+
+        foreach ($articles as $index => $article) {
+            if ($isApi) {
+                $data = $parser->getInnerParser()->parseByArticle($article);
+            } else {
+                $urlPattern = $parser->getUrlPattern();
+                $url = sprintf($urlPattern, $article);
+                $html = $parser->fetchPagePublic($url);
+                $data = $html ? $parser->parsePage($html, $article) : [];
+            }
+
+            if (!empty($data)) {
+                $results = array_merge($results, $data);
+            } else {
+                $errors++;
+            }
+
+            if ($index < $total - 1) {
+                sleep(random_int(MIN_DELAY, MAX_DELAY));
+            }
+        }
+
+        $_SESSION['parsed_data'] = $results;
+        $_SESSION['parsed_items'] = $total;
+        $_SESSION['parsed_time'] = time();
+        $_SESSION['parsed_site'] = $site;
+        $_SESSION['input_text'] = $articlesRaw;
+
+        sendJson([
+            'ok' => true,
+            'total' => $total,
+            'found' => count($results),
+            'errors' => $errors,
+            'site' => $site,
+            'results' => $results
+        ]);
+
+    case 'status':
+        if (isset($_SESSION['parsed_data'])) {
+            sendJson([
+                'ok' => true,
+                'hasData' => true,
+                'total' => $_SESSION['parsed_items'] ?? 0,
+                'found' => count($_SESSION['parsed_data']),
+                'site' => $_SESSION['parsed_site'] ?? 'hola'
+            ]);
+        } else {
+            sendJson(['ok' => true, 'hasData' => false]);
+        }
+
+    case 'reset':
+        unset($_SESSION['parsed_data'], $_SESSION['parsed_items'], $_SESSION['parsed_time']);
+        sendJson(['ok' => true]);
+
+    case 'abcp_prices':
+        require_once __DIR__ . '/parsers/abcp_api.php';
+
+        $itemsRaw = $_POST['items'] ?? '[]';
+        $items = json_decode($itemsRaw, true);
+        if (!is_array($items) || empty($items)) {
+            sendJson(['ok' => false, 'error' => 'Нет позиций для запроса']);
+        }
+
+        $results = [];
+        $errors = 0;
+
+        foreach ($items as $idx => $item) {
+            $article = trim($item['article'] ?? '');
+            $brand   = trim($item['brand'] ?? '');
+
+            if ($article === '') {
+                $results[] = ['index' => $idx, 'article' => '', 'brand' => $brand, 'price' => null, 'error' => 'Пустой артикул'];
+                $errors++;
+                continue;
+            }
+
+            $res = abcpSearchArticles($article, $brand);
+
+            if ($res['error']) {
+                $results[] = ['index' => $idx, 'article' => $article, 'brand' => $brand, 'priceOpt' => 0, 'priceRozn' => 0, 'found' => false, 'error' => $res['error']];
+                $errors++;
+                continue;
+            }
+
+            $items_found = $res['data'];
+            if (empty($items_found)) {
+                $results[] = ['index' => $idx, 'article' => $article, 'brand' => $brand, 'priceOpt' => 0, 'priceRozn' => 0, 'found' => false, 'error' => 'Не найдено'];
+                $errors++;
+                continue;
+            }
+
+            $allPrices = [];
+            $normArticle = mb_strtolower($article);
+            $normBrand   = mb_strtolower($brand);
+            foreach ($items_found as $fi) {
+                $fp = floatval($fi['price'] ?? 0);
+                if ($fp <= 0) continue;
+                $fiBrand = mb_strtolower(trim($fi['brand'] ?? ''));
+                $fiArticle = mb_strtolower(trim($fi['articleCode'] ?? $fi['number'] ?? ''));
+                if ($normBrand !== '' && $fiBrand !== $normBrand) continue;
+                if ($normArticle !== '' && $fiArticle !== $normArticle) continue;
+                $allPrices[] = $fp;
+            }
+            sort($allPrices, SORT_NUMERIC);
+
+            $priceOpt  = !empty($allPrices) ? $allPrices[0] : 0;
+            $priceRozn = !empty($allPrices) ? $allPrices[count($allPrices) - 1] : 0;
+
+            $results[] = [
+                'index'     => $idx,
+                'article'   => $article,
+                'brand'     => $brand,
+                'priceOpt'  => $priceOpt,
+                'priceRozn' => $priceRozn,
+                'found'     => !empty($allPrices),
+                'error'     => empty($allPrices) ? '\u041d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e' : ''
+            ];
+
+            if (empty($allPrices)) $errors++;
+
+            if ($idx < count($items) - 1) {
+                usleep(200000);
+            }
+        }
+
+        sendJson([
+            'ok'      => true,
+            'total'   => count($items),
+            'found'   => count($items) - $errors,
+            'errors'  => $errors,
+            'results' => $results
+        ]);
+
+    case 'uga_prices':
+        require_once __DIR__ . '/parsers/ugautopart.php';
+
+        $itemsRaw = $_POST['items'] ?? '[]';
+        $items = json_decode($itemsRaw, true);
+        if (!is_array($items) || empty($items)) {
+            sendJson(['ok' => false, 'error' => 'Нет позиций для запроса']);
+        }
+
+        $results = [];
+        foreach ($items as $idx => $item) {
+            $article = trim($item['article'] ?? '');
+            $brand   = trim($item['brand'] ?? '');
+
+            if ($article === '') {
+                $results[] = ['index' => $idx, 'article' => '', 'brand' => $brand, 'price' => null, 'found' => false, 'items' => [], 'error' => 'Пустой артикул'];
+                continue;
+            }
+
+            $res = ugaSearch($article, $brand);
+
+            if ($res['error']) {
+                $results[] = ['index' => $idx, 'article' => $article, 'brand' => $brand, 'price' => null, 'found' => false, 'items' => [], 'error' => $res['error']];
+                continue;
+            }
+
+            $results[] = [
+                'index'   => $idx,
+                'article' => $article,
+                'brand'   => $brand,
+                'price'   => $res['price'],
+                'found'   => $res['price'] !== null,
+                'items'   => $res['items'],
+                'error'   => $res['price'] === null ? 'Не найдено' : ''
+            ];
+        }
+
+        sendJson([
+            'ok'      => true,
+            'total'   => count($items),
+            'results' => $results
+        ]);
+
+    case 'dnr_prices':
+        require_once __DIR__ . '/parsers/dnrpart.php';
+
+        $itemsRaw = $_POST['items'] ?? '[]';
+        $items = json_decode($itemsRaw, true);
+        if (!is_array($items) || empty($items)) {
+            sendJson(['ok' => false, 'error' => 'Нет позиций для запроса']);
+        }
+
+        $results = [];
+        foreach ($items as $idx => $item) {
+            $article = trim($item['article'] ?? '');
+            $brand   = trim($item['brand'] ?? '');
+
+            if ($article === '') {
+                $results[] = ['index' => $idx, 'article' => '', 'brand' => $brand, 'price' => null, 'found' => false, 'items' => [], 'error' => 'Пустой артикул'];
+                continue;
+            }
+
+            $res = dnrSearch($article, $brand);
+
+            if ($res['error']) {
+                $results[] = ['index' => $idx, 'article' => $article, 'brand' => $brand, 'price' => null, 'found' => false, 'items' => [], 'error' => $res['error']];
+                continue;
+            }
+
+            $results[] = [
+                'index'   => $idx,
+                'article' => $article,
+                'brand'   => $brand,
+                'price'   => $res['price'],
+                'found'   => $res['price'] !== null,
+                'items'   => $res['items'],
+                'error'   => $res['price'] === null ? 'Не найдено' : ''
+            ];
+        }
+
+        sendJson([
+            'ok'      => true,
+            'total'   => count($items),
+            'results' => $results
+        ]);
+
+    default:
+        sendJson(['ok' => false, 'error' => 'Неизвестное действие: ' . $action]);
+}

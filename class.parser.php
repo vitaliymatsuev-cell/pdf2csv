@@ -80,6 +80,10 @@ class BatchParser {
     }
 
     private function fetchPage($url) {
+        return $this->fetchPagePublic($url);
+    }
+
+    public function fetchPagePublic($url) {
         $ch = curl_init();
         curl_setopt_array($ch, [
             CURLOPT_URL => $url,
@@ -100,6 +104,24 @@ class BatchParser {
     }
 
     // Геттеры
+    public function hasParser(): bool {
+        return $this->parser !== null;
+    }
+
+    public function getInnerParser() {
+        return $this->parser;
+    }
+
+    public function getUrlPattern(): string {
+        if (!$this->parser) return '';
+        return $this->parser->getUrlPattern();
+    }
+
+    public function parsePage($html, $article): array {
+        if (!$this->parser) return [];
+        return $this->parser->parsePage($html, $article);
+    }
+
     public function getResults() {
         return $this->results;
     }

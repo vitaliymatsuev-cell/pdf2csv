@@ -17,6 +17,12 @@ define('SITES', json_encode([
         'url_pattern' => 'https://ween.ru/product/prof/%s',
         'brand' => 'WEEN',
         'parser_class' => 'WeenParser'
+    ],
+    'goodwill' => [
+        'name' => 'GoodWill (GoodFil)',
+        'url_pattern' => '',
+        'brand' => 'GoodWill',
+        'parser_class' => 'GoodwillParser'
     ]
 ]));
 
