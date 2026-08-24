@@ -435,6 +435,58 @@ body{
 .kp-price-up{background:#d3e3fd !important;border-color:#8ab4f8 !important}
 .kp-price-down{background:#ceead6 !important;border-color:#81c995 !important}
 
+/* ── GoodWill: ПКМ-меню и таблица карточки ── */
+.kp-gw-menu{
+  position:fixed;
+  z-index:2000;
+  min-width:300px;
+  background:#fff;
+  border:1px solid var(--md-outline,#dadce0);
+  border-radius:8px;
+  box-shadow:0 6px 24px rgba(32,33,36,.18);
+  padding:6px;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.kp-gw-menu[hidden]{display:none}
+.kp-gw-menu-item{
+  text-align:left;
+  background:transparent;
+  border:none;
+  border-radius:6px;
+  padding:9px 12px;
+  font-size:13px;
+  color:#202124;
+  cursor:pointer;
+  white-space:normal;
+}
+.kp-gw-menu-item:hover{background:#e8f0fe;color:#1a73e8}
+.kp-gw-toolbar{
+  display:flex;
+  gap:8px;
+  margin:10px 0 8px;
+}
+.kp-gw-toolbar[hidden]{display:none}
+.kp-gw-toolbar .kp-btn{font-size:12px;padding:7px 12px}
+.kp-table--gw th,.kp-table--gw td{
+  font-size:11px;
+  padding:5px 6px;
+  border-bottom:1px solid #f1f3f4;
+  text-align:left;
+  vertical-align:top;
+}
+.kp-table--gw th{
+  background:#f1f3f4;
+  white-space:nowrap;
+  position:sticky;
+  top:0;
+}
+.kp-table--gw th:nth-child(11),
+.kp-table--gw td:nth-child(11),
+.kp-table--gw td:nth-child(12){white-space:normal}
+.kp-table--gw{font-size:11px;margin-top:4px}
+
 /* ── Модалка результатов ugaautopart ── */
 .uga-modal-overlay{
   position:fixed;inset:0;z-index:1000;

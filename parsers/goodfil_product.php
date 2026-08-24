@@ -198,6 +198,45 @@ function gf_write_xlsx(string $path, array $rows, array $colWidths = []): bool {
 }
 
 /**
+ * Плоский объект карточки для вывода в таблицу / экспорта.
+ * Возвращает null, если товар не найден.
+ */
+function goodfilProductFlat(string $query): ?array {
+    $info = goodfilProductDetails($query);
+    if (!$info['ok']) {
+        return null;
+    }
+    $d = $info['raw'];
+
+    $dims = [];
+    foreach ($info['dimensions'] as [$type, $val]) {
+        if ($val !== '') {
+            $dims[] = $type . ': ' . $val;
+        }
+    }
+    $repl = [];
+    foreach (($d['cabinFilters'] ?? []) as $c) {
+        $repl[] = (string) ($c['productCode'] ?? '');
+    }
+
+    return [
+        'article'        => (string) ($d['code'] ?? ''),
+        'name'           => (string) ($d['name'] ?? ''),
+        'brand'          => (string) ($d['brandName'] ?? 'GoodWill'),
+        'category'       => (string) ($d['categoryName'] ?? ''),
+        'state'          => (string) ($d['productState'] ?? ''),
+        'barCode'        => (string) ($d['barCode'] ?? ''),
+        'packageCount'   => (string) ($d['packageCount'] ?? ''),
+        'volume'         => (string) ($d['volume'] ?? ''),
+        'weight'         => (string) ($d['weight'] ?? ''),
+        'weightNetto'    => (string) ($d['weightNetto'] ?? ''),
+        'standard'       => implode(', ', array_filter($repl)),
+        'dimensionsText' => implode('; ', $dims),
+        'description'    => $info['description'],
+    ];
+}
+
+/**
  * Собирает строки листа из результата goodfilProductDetails().
  */
 function goodfilBuildRows(array $info): array {

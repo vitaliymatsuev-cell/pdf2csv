@@ -146,7 +146,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
           <tbody id="kpTableMonitoringBody"></tbody>
         </table>
 
-        <!-- Режим: Парсинг -->
+         <!-- Режим: Парсинг -->
         <table class="kp-table kp-table--parsing" id="kpTable" hidden>
           <thead>
             <tr>
@@ -158,6 +158,31 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             </tr>
           </thead>
           <tbody id="kpTableBody"></tbody>
+        </table>
+
+        <!-- Режим: Карточка GoodWill (ПКМ по Парсер GoodWill) -->
+        <div class="kp-gw-toolbar" id="kpGwToolbar" hidden>
+          <button type="button" class="kp-btn kp-btn--teal" id="kpGwExcel">Скачать Excel</button>
+          <button type="button" class="kp-btn kp-btn--secondary" id="kpGwCopy">Копировать</button>
+        </div>
+        <table class="kp-table kp-table--gw" id="kpTableGw" hidden>
+          <thead>
+            <tr>
+              <th>&#8470;</th>
+              <th>Артикул</th>
+              <th>Наименование</th>
+              <th>Категория</th>
+              <th>Статус</th>
+              <th>Штрих-код</th>
+              <th>Групп. тара</th>
+              <th>Объём, м³</th>
+              <th>Вес брутто, кг</th>
+              <th>Вес нетто, кг</th>
+              <th>Размеры</th>
+              <th>Описание</th>
+            </tr>
+          </thead>
+          <tbody id="kpTableGwBody"></tbody>
         </table>
       </div>
     </section>
@@ -192,6 +217,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
   </div>
 </main>
+
+<!-- Контекстное меню: Парсер GoodWill (ПКМ по кнопке бренда) -->
+<div class="kp-gw-menu" id="kpGwMenu" hidden>
+  <button type="button" class="kp-gw-menu-item" data-gw="analogs">Аналоги</button>
+  <button type="button" class="kp-gw-menu-item" data-gw="card">Карточка товара (Об этом товаре / Размеры / Описание)</button>
+  <button type="button" class="kp-gw-menu-item" data-gw="applicability">Применяемость к автомобилям</button>
+</div>
 
 <!-- Модальное окно: результаты парсинга ugaautopart.ru -->
 <div class="uga-modal-overlay" id="ugaModalOverlay" hidden>

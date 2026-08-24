@@ -55,6 +55,7 @@
     monitoringData: [],
     ugaResults: {},
     dnrResults: {},
+    gwCard: [],
     parsing: false
   };
 
@@ -909,6 +910,10 @@
     state.parseResults = results;
     if (table) table.hidden = false;
     if (empty) empty.hidden = true;
+    var gwTable = document.getElementById('kpTableGw');
+    if (gwTable) gwTable.hidden = true;
+    var gwToolbar = document.getElementById('kpGwToolbar');
+    if (gwToolbar) gwToolbar.hidden = true;
     tbody.innerHTML = '';
     results.forEach(function (row, i) {
       var tr = document.createElement('tr');
@@ -1587,6 +1592,219 @@
     }
   }
 
+  /* === GoodWill: ПКМ-меню (Аналоги / Карточка / Применяемость) === */
+
+  function getRawArticles() {
+    var col = state.detectedArticleCol;
+    var out = [];
+    var seen = {};
+    if (col < 0) return out;
+    state.rows.forEach(function (row) {
+      var v = String(row[col] || '').trim();
+      if (v === '' || v.length < 2) return;
+      var k = v.toUpperCase();
+      if (!seen[k]) { seen[k] = true; out.push(v); }
+    });
+    return out;
+  }
+
+  function showCenterTable(target) {
+    ['kpTableMonitoring', 'kpTable', 'kpTableGw'].forEach(function (id) {
+      var t = document.getElementById(id);
+      if (t) t.hidden = (id !== target);
+    });
+    var gwToolbar = document.getElementById('kpGwToolbar');
+    if (gwToolbar) gwToolbar.hidden = (target !== 'kpTableGw');
+    var empty = document.getElementById('kpEmpty');
+    if (empty) empty.hidden = true;
+  }
+
+  function renderGenericTable(headers, rowCells, container) {
+    var table = document.getElementById(container.tableId);
+    var tbody = document.getElementById(container.tbodyId);
+    if (!table || !tbody) return;
+    var thead = table.querySelector('thead');
+    if (thead) {
+      var htr = document.createElement('tr');
+      headers.forEach(function (h) {
+        var th = document.createElement('th');
+        th.textContent = h;
+        htr.appendChild(th);
+      });
+      thead.innerHTML = '';
+      thead.appendChild(htr);
+    }
+    tbody.innerHTML = '';
+    rowCells.forEach(function (cells) {
+      var tr = document.createElement('tr');
+      cells.forEach(function (c) {
+        var td = document.createElement('td');
+        td.textContent = (c === null || c === undefined) ? '' : String(c);
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  }
+
+  function renderGwCard(products) {
+    state.gwCard = products;
+    var headers = ['№', 'Артикул', 'Наименование', 'Категория', 'Статус', 'Штрих-код',
+      'Групп. тара', 'Объём, м³', 'Вес брутто, кг', 'Вес нетто, кг', 'Размеры', 'Описание'];
+    var rowCells = products.map(function (p, i) {
+      return [i + 1, p.article, p.name, p.category, p.state, p.barCode, p.packageCount,
+        p.volume, p.weight, p.weightNetto, p.dimensionsText, p.description];
+    });
+    renderGenericTable(headers, rowCells, { tableId: 'kpTableGw', tbodyId: 'kpTableGwBody' });
+    showCenterTable('kpTableGw');
+  }
+
+  function exportGwExcel() {
+    if (!state.gwCard || !state.gwCard.length) { log('Нет данных карточки', 'error'); return; }
+    if (typeof XLSX === 'undefined') { log('Библиотека XLSX недоступна', 'error'); return; }
+    var headers = {
+      '№': null, 'Артикул': 'article', 'Наименование': 'name', 'Категория': 'category',
+      'Статус': 'state', 'Штрих-код': 'barCode', 'Групп. тара': 'packageCount',
+      'Объём, м³': 'volume', 'Вес брутто, кг': 'weight', 'Вес нетто, кг': 'weightNetto',
+      'Размеры': 'dimensionsText', 'Описание': 'description'
+    };
+    var data = state.gwCard.map(function (p, i) {
+      var o = {};
+      o['№'] = i + 1;
+      Object.keys(headers).forEach(function (h) {
+        if (h !== '№') o[h] = p[headers[h]];
+      });
+      return o;
+    });
+    var ws = XLSX.utils.json_to_sheet(data);
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Карточки');
+    XLSX.writeFile(wb, 'goodwill_cards.xlsx');
+    log('Карточки выгружены в Excel: ' + data.length + ' шт.', 'success');
+  }
+
+  function copyGwCard() {
+    if (!state.gwCard || !state.gwCard.length) { log('Нет данных карточки', 'error'); return; }
+    var headers = ['№', 'Артикул', 'Наименование', 'Категория', 'Статус', 'Штрих-код',
+      'Групп. тара', 'Объём, м³', 'Вес брутто, кг', 'Вес нетто, кг', 'Размеры', 'Описание'];
+    var lines = [headers.join('\t')];
+    state.gwCard.forEach(function (p, i) {
+      lines.push([i + 1, p.article, p.name, p.category, p.state, p.barCode, p.packageCount,
+        p.volume, p.weight, p.weightNetto, p.dimensionsText, p.description].join('\t'));
+    });
+    var text = lines.join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        log('Скопировано: ' + state.gwCard.length + ' строк', 'success');
+      }).catch(function () { gwFallbackCopy(text); });
+    } else {
+      gwFallbackCopy(text);
+    }
+  }
+
+  function gwFallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); log('Скопировано: ' + state.gwCard.length + ' строк', 'success'); }
+    catch (e) { log('Не удалось скопировать', 'error'); }
+    document.body.removeChild(ta);
+  }
+
+  function callGoodwill(type) {
+    if (state.mode !== MODE_PARSING) setMode(MODE_PARSING);
+    setActiveSite('goodwill');
+    var articles = getRawArticles();
+    if (articles.length === 0) {
+      log('Нет артикулов: загрузите Excel и переключитесь в режим парсинга', 'error');
+      return;
+    }
+    var label = { analogs: 'Аналоги', card: 'Карточка товара', applicability: 'Применяемость' }[type] || type;
+    log('GoodWill (' + label + '): запрос для ' + articles.length + ' артикулов...');
+
+    var formData = new FormData();
+    formData.append('action', 'goodwill_' + type);
+    formData.append('articles', articles.join('\n'));
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', 'api.php', true);
+    xhr.timeout = 600000;
+    xhr.onload = function () {
+      try {
+        var resp = JSON.parse(xhr.responseText);
+        if (!resp.ok) { log('Ошибка: ' + (resp.error || ''), 'error'); return; }
+        if (type === 'card') {
+          if (resp.products && resp.products.length) {
+            renderGwCard(resp.products);
+            log('Карточки получены: ' + resp.products.length + ' из ' + resp.total, 'success');
+          } else { log('Карточки не найдены', 'error'); }
+        } else if (type === 'analogs') {
+          if (resp.results && resp.results.length) {
+            var headers = ['№', 'Артикул', 'Бренд', 'Артикул аналога', 'Бренд аналога'];
+            var rows = resp.results.map(function (r, i) {
+              return [i + 1, r.article, r.brand, r.oem_article, r.oem_brand];
+            });
+            renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
+            showCenterTable('kpTable');
+            log('Аналоги: найдено ' + resp.found + ' из ' + resp.total, 'success');
+          } else { log('Аналоги не найдены', 'error'); }
+        } else if (type === 'applicability') {
+          if (resp.rows && resp.rows.length) {
+            var headers = ['№', 'Исх. артикул', 'Марка', 'Модель', 'Модификация', 'Двигатель', 'л.с.', 'кВт', 'Период'];
+            var rows = resp.rows.map(function (r, i) {
+              return [i + 1, r.article, r.carMark, r.carModel, r.carModification, r.engine, r.hp, r.kw,
+                ((r.startDate || '') + ' – ' + (r.endDate || ''))];
+            });
+            renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
+            showCenterTable('kpTable');
+            log('Применяемость: ' + resp.count + ' записей для ' + resp.total + ' артикулов', 'success');
+          } else { log('Применяемость не найдена', 'error'); }
+        }
+      } catch (e) {
+        log('Ошибка разбора ответа: ' + e.message, 'error');
+      }
+    };
+    xhr.onerror = function () { log('Ошибка сети', 'error'); };
+    xhr.ontimeout = function () { log('Таймаут (10 мин)', 'error'); };
+    xhr.send(formData);
+  }
+
+  function initGoodwillMenu() {
+    var btn = document.getElementById('kpiParserGoodwill');
+    var menu = document.getElementById('kpGwMenu');
+    if (!btn || !menu) return;
+
+    btn.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      setActiveSite('goodwill');
+      menu.style.left = e.clientX + 'px';
+      menu.style.top = e.clientY + 'px';
+      menu.hidden = false;
+      hideUgaModal();
+    });
+
+    menu.querySelectorAll('.kp-gw-menu-item').forEach(function (item) {
+      item.addEventListener('click', function () {
+        var type = item.getAttribute('data-gw');
+        menu.hidden = true;
+        callGoodwill(type);
+      });
+    });
+
+    document.addEventListener('click', function (e) {
+      if (menu.hidden) return;
+      if (!menu.contains(e.target) && e.target !== btn) menu.hidden = true;
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') menu.hidden = true; });
+    window.addEventListener('scroll', function () { menu.hidden = true; }, true);
+
+    var gwExcel = document.getElementById('kpGwExcel');
+    if (gwExcel) gwExcel.addEventListener('click', exportGwExcel);
+    var gwCopy = document.getElementById('kpGwCopy');
+    if (gwCopy) gwCopy.addEventListener('click', copyGwCard);
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     var hidden = document.getElementById('activeSite');
     if (hidden && hidden.value) state.activeSite = hidden.value;
@@ -1594,6 +1812,7 @@
     initDropzone();
     initButtons();
     initModeToggle();
+    initGoodwillMenu();
     initUgaModal();
     setMode(MODE_MONITORING);
     log('\u0421\u0438\u0441\u0442\u0435\u043c\u0430 \u0433\u043e\u0442\u043e\u0432\u0430. \u0420\u0435\u0436\u0438\u043c: \u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 \u0446\u0435\u043d.');

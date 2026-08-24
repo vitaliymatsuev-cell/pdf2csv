@@ -257,6 +257,121 @@ switch ($action) {
             'results' => $results
         ]);
 
+    case 'goodwill_analogs':
+        require_once __DIR__ . '/parsers/goodfil_product.php';
+
+        $raw = $_POST['articles'] ?? '';
+        $articles = array_values(array_filter(array_map('trim', explode("\n", $raw))));
+        if (empty($articles)) {
+            sendJson(['ok' => false, 'error' => 'Нет артикулов для запроса']);
+        }
+
+        $parser = createParser('goodwill');
+        if (!$parser) {
+            sendJson(['ok' => false, 'error' => 'Парсер GoodWill не создан']);
+        }
+
+        $results = [];
+        $errors = 0;
+        $total = count($articles);
+        foreach ($articles as $idx => $article) {
+            $data = $parser->parseByArticle($article);
+            if (!empty($data)) {
+                $results = array_merge($results, $data);
+            } else {
+                $errors++;
+            }
+            if ($idx < $total - 1) {
+                usleep(500000);
+            }
+        }
+        sendJson([
+            'ok'      => true,
+            'total'   => $total,
+            'found'   => count($results),
+            'errors'  => $errors,
+            'results' => $results
+        ]);
+
+    case 'goodwill_card':
+        require_once __DIR__ . '/parsers/goodfil_product.php';
+
+        $raw = $_POST['articles'] ?? '';
+        $articles = array_values(array_filter(array_map('trim', explode("\n", $raw))));
+        if (empty($articles)) {
+            sendJson(['ok' => false, 'error' => 'Нет артикулов для запроса']);
+        }
+
+        $products = [];
+        $errors = 0;
+        $total = count($articles);
+        foreach ($articles as $idx => $article) {
+            $flat = goodfilProductFlat($article);
+            if ($flat !== null) {
+                $products[] = $flat;
+            } else {
+                $errors++;
+            }
+            if ($idx < $total - 1) {
+                usleep(500000);
+            }
+        }
+        sendJson([
+            'ok'       => true,
+            'total'    => $total,
+            'found'    => count($products),
+            'errors'   => $errors,
+            'products' => $products
+        ]);
+
+    case 'goodwill_applicability':
+        require_once __DIR__ . '/parsers/goodfil_product.php';
+
+        $raw = $_POST['articles'] ?? '';
+        $articles = array_values(array_filter(array_map('trim', explode("\n", $raw))));
+        if (empty($articles)) {
+            sendJson(['ok' => false, 'error' => 'Нет артикулов для запроса']);
+        }
+
+        $rows = [];
+        $errors = 0;
+        $total = count($articles);
+        foreach ($articles as $idx => $article) {
+            $id = goodfilIdByCode($article);
+            if ($id === null) {
+                $errors++;
+            } else {
+                $app = goodfilApiGet('/catalog_old/applicability/product/' . $id);
+                if (!empty($app) && is_array($app)) {
+                    foreach ($app as $a) {
+                        $rows[] = [
+                            'article'        => $article,
+                            'carMark'        => trim((string) ($a['carMark'] ?? '')),
+                            'carModel'       => trim((string) ($a['carModel'] ?? '')),
+                            'carModification'=> trim((string) ($a['carModification'] ?? '')),
+                            'engine'         => trim((string) ($a['engine'] ?? '')),
+                            'hp'             => trim((string) ($a['hp'] ?? '')),
+                            'kw'             => trim((string) ($a['kw'] ?? '')),
+                            'startDate'      => trim((string) ($a['startDate'] ?? '')),
+                            'endDate'        => trim((string) ($a['endDate'] ?? '')),
+                        ];
+                    }
+                } else {
+                    $errors++;
+                }
+            }
+            if ($idx < $total - 1) {
+                usleep(500000);
+            }
+        }
+        sendJson([
+            'ok'     => true,
+            'total'  => $total,
+            'count'  => count($rows),
+            'errors' => $errors,
+            'rows'   => $rows
+        ]);
+
     default:
         sendJson(['ok' => false, 'error' => 'Неизвестное действие: ' . $action]);
 }
