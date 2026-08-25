@@ -1646,7 +1646,35 @@
       var tr = document.createElement('tr');
       cells.forEach(function (c) {
         var td = document.createElement('td');
-        td.textContent = (c === null || c === undefined) ? '' : String(c);
+        if (c === null || c === undefined) { td.textContent = ''; }
+        else {
+          var s = String(c);
+          if (s.indexOf('http') === 0 && s.indexOf('\n') === -1) {
+            var a = document.createElement('a');
+            a.href = s;
+            a.target = '_blank';
+            a.textContent = s.split('/').pop() || s;
+            a.title = s;
+            td.appendChild(a);
+          } else if (s.indexOf('\n') !== -1 && s.indexOf('http') === 0) {
+            s.split('\n').forEach(function (line, li) {
+              line = line.trim();
+              if (li > 0) td.appendChild(document.createElement('br'));
+              if (line.indexOf('http') === 0) {
+                var a2 = document.createElement('a');
+                a2.href = line;
+                a2.target = '_blank';
+                a2.textContent = line.split('/').pop() || line;
+                a2.title = line;
+                td.appendChild(a2);
+              } else {
+                td.appendChild(document.createTextNode(line));
+              }
+            });
+          } else {
+            td.textContent = s;
+          }
+        }
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
@@ -1786,12 +1814,17 @@
                 });
               });
               dimOrder.forEach(function (k) { headers.push(k); });
+              headers.push('Описание');
+              headers.push('Документы');
               var rows = products.map(function (p, i) {
                 var r = [i + 1, p.article, p.brand, p.name, p.category, p.barCode, p.packageCount, p.weight];
                 dimOrder.forEach(function (k) {
                   var found = (p.dims || []).find(function (d) { return d.type === k; });
                   r.push(found ? found.value : '');
                 });
+                r.push(p.description || '');
+                var docs = p.documents || [];
+                r.push(docs.length ? docs.join('\n') : '');
                 return r;
               });
               renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
