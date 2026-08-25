@@ -76,22 +76,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       <span class="kp-kpi-val" id="kpiParserAfilterIcon">&#128269;</span>
       <span class="kp-kpi-lbl">Парсер Костр.фильтр</span>
     </div>
-    <div class="kp-kpi" data-kpi="lines">
-      <span class="kp-kpi-val" id="kpiLines">&#8212;</span>
-      <span class="kp-kpi-lbl">Артикулов</span>
-    </div>
-    <div class="kp-kpi" data-kpi="found">
-      <span class="kp-kpi-val" id="kpiFound">&#8212;</span>
-      <span class="kp-kpi-lbl">Найдено</span>
-    </div>
-    <div class="kp-kpi kp-kpi--accent" data-kpi="coverage">
-      <span class="kp-kpi-val" id="kpiCoverage">&#8212;</span>
-      <span class="kp-kpi-lbl">Покрытие</span>
-    </div>
-    <div class="kp-kpi kp-kpi--warn" data-kpi="problems">
-      <span class="kp-kpi-val" id="kpiProblems">&#8212;</span>
-      <span class="kp-kpi-lbl">Проблемы</span>
-    </div>
   </section>
 
   <div class="kp-grid">
