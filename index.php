@@ -58,23 +58,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     </div>
     <div class="kp-kpi kp-kpi--parser is-active" data-site="hola" id="kpiParserHola" title="Выбрать парсер HOLA">
       <span class="kp-kpi-val" id="kpiParserHolaIcon">&#128269;</span>
-      <span class="kp-kpi-lbl">Парсер HOLA</span>
+      <span class="kp-kpi-lbl">HOLA</span>
     </div>
     <div class="kp-kpi kp-kpi--parser" data-site="ween" id="kpiParserWeen" title="Выбрать парсер WEEN">
       <span class="kp-kpi-val" id="kpiParserWeenIcon">&#128269;</span>
-      <span class="kp-kpi-lbl">Парсер WEEN</span>
+      <span class="kp-kpi-lbl">WEEN</span>
     </div>
     <div class="kp-kpi kp-kpi--parser" data-site="goodwill" id="kpiParserGoodwill" title="Выбрать парсер GoodWill">
       <span class="kp-kpi-val" id="kpiParserGoodwillIcon">&#128269;</span>
-      <span class="kp-kpi-lbl">Парсер GoodWill</span>
+      <span class="kp-kpi-lbl">GoodWill</span>
     </div>
     <div class="kp-kpi kp-kpi--parser" data-site="lynx" id="kpiParserLynx" title="Выбрать парсер LynxAuto">
       <span class="kp-kpi-val" id="kpiParserLynxIcon">&#128269;</span>
-      <span class="kp-kpi-lbl">Парсер LynxAuto</span>
+      <span class="kp-kpi-lbl">LynxAuto</span>
     </div>
     <div class="kp-kpi kp-kpi--parser" data-site="afilter" id="kpiParserAfilter" title="Выбрать парсер Костромской фильтр">
       <span class="kp-kpi-val" id="kpiParserAfilterIcon">&#128269;</span>
-      <span class="kp-kpi-lbl">Парсер Костр.фильтр</span>
+      <span class="kp-kpi-lbl">Костр.фильтр</span>
     </div>
   </section>
 
@@ -106,7 +106,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
     <section class="kp-panel kp-panel--center" aria-label="Позиции">
       <div class="kp-panel-head kp-panel-head--toolbar">
-        <h2 id="kpCenterTitle">Парсинг характеристик брендов</h2>
+        <h2>Обработка номенклатуры</h2>
         <div class="kp-toolbar">
           <label class="kp-filter-toggle"><input type="checkbox" id="kpShowAll"> Показать все</label>
         </div>
