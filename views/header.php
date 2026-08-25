@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Парсер HOLA</title>
+  <title>Парсинг характеристик брендов</title>
   <link rel="icon" type="image/webp" href="ico.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,9 +13,9 @@
 <body class="kp-page">
   <header class="search-top">
     <div class="search-top-inner">
-      <a class="search-logo" href="index.php">Парсер HOLA</a>
+      <a class="search-logo" href="index.php" id="kpLogo">Парсинг характеристик брендов</a>
       <div class="kp-top-nav">
-        <span class="search-top-tag">Массовый парсинг артикулов</span>
+        <span class="search-top-tag" id="kpTopTag">Режим парсинга</span>
       </div>
     </div>
   </header>

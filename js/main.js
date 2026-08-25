@@ -3,7 +3,6 @@
 
   var MODE_MONITORING = 'monitoring';
   var MODE_PARSING = 'parsing';
-  var DEFAULT_MODE = MODE_PARSING;
 
   var MONITORING_COL_MAP = {
     direction:  0,
@@ -32,7 +31,7 @@
   }
 
   var state = {
-    mode: MODE_MONITORING,
+    mode: MODE_PARSING,
     activeSite: 'hola',
     file: null,
     workbook: null,
@@ -164,16 +163,18 @@
     var modeLabel = document.getElementById('kpiModeLabel');
     var modeIcon = document.getElementById('kpiModeIcon');
     var grid = document.querySelector('.kp-grid');
-    var centerTitle = document.getElementById('kpCenterTitle');
 
     if (mode === MODE_MONITORING) {
-      if (centerTitle) centerTitle.textContent = 'Мониторинг цен';
       if (grid) grid.classList.add('kp-grid--monitoring');
       if (actionsMon) { actionsMon.hidden = false; actionsMon.style.display = ''; }
       if (actionsParse) { actionsParse.hidden = true; actionsParse.style.display = 'none'; }
       if (modeLabel) modeLabel.textContent = '\u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 \u0446\u0435\u043d';
       if (modeIcon) modeIcon.innerHTML = '&#128200;';
       document.querySelectorAll('.kp-kpi--parser').forEach(function (el) { el.style.display = 'none'; });
+      var logo = document.getElementById('kpLogo');
+      var tag = document.getElementById('kpTopTag');
+      if (logo) logo.textContent = '\u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 \u0446\u0435\u043d';
+      if (tag) tag.textContent = '\u0420\u0435\u0436\u0438\u043c \u043c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433\u0430';
       if (state.monitoringData.length > 0) {
         if (tableMon) tableMon.hidden = false;
         if (tableParse) tableParse.hidden = true;
@@ -191,8 +192,11 @@
       if (actionsParse) { actionsParse.hidden = false; actionsParse.style.display = ''; }
       if (modeLabel) modeLabel.textContent = '\u0420\u0435\u0436\u0438\u043c \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u0430';
       if (modeIcon) modeIcon.innerHTML = '&#128269;';
-      if (centerTitle) centerTitle.textContent = 'Парсинг характеристик брендов';
       document.querySelectorAll('.kp-kpi--parser').forEach(function (el) { el.style.display = ''; });
+      var logo = document.getElementById('kpLogo');
+      var tag = document.getElementById('kpTopTag');
+      if (logo) logo.textContent = '\u041f\u0430\u0440\u0441\u0438\u043d\u0433 \u0445\u0430\u0440\u0430\u043a\u0442\u0435\u0440\u0438\u0441\u0442\u0438\u043a \u0431\u0440\u0435\u043d\u0434\u043e\u0432';
+      if (tag) tag.textContent = '\u0420\u0435\u0436\u0438\u043c \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u0430';
       if (state.parseResults.length > 0) {
         if (tableMon) tableMon.hidden = true;
         if (tableParse) tableParse.hidden = false;
@@ -1934,8 +1938,8 @@
     initModeToggle();
     initSiteMenu();
     initUgaModal();
-    setMode(DEFAULT_MODE);
-    log('\u0421\u0438\u0441\u0442\u0435\u043c\u0430 \u0433\u043e\u0442\u043e\u0432\u0430. \u0420\u0435\u0436\u0438\u043c: \u041f\u0430\u0440\u0441\u0438\u043d\u0433 \u0445\u0430\u0440\u0430\u043a\u0442\u0435\u0440\u0438\u0441\u0442\u0438\u043a \u0431\u0440\u0435\u043d\u0434\u043e\u0432.');
+    setMode(MODE_PARSING);
+    log('\u0421\u0438\u0441\u0442\u0435\u043c\u0430 \u0433\u043e\u0442\u043e\u0432\u0430. \u0420\u0435\u0436\u0438\u043c: \u041f\u0430\u0440\u0441\u0438\u043d\u0433.', 'success');
   });
 
 })();
