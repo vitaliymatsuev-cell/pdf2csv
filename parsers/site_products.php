@@ -1,0 +1,480 @@
+<?php
+/**
+ * Карточки товаров + применяемость для HOLA (hola-auto.ru) и WEEN (ween.ru).
+ * Серверного API у сайтов нет — разбираем HTML страниц товаров.
+ *
+ * Кэш HTML страниц: sys_get_temp_dir()/parser_html_cache/, TTL 30 минут
+ * (чтобы «Карточка» и «Применяемость» одного артикула не качали страницу дважды).
+ * Соответствие «артикул HOLA -> URL» кэшируется там же (hola_urls.json).
+ */
+
+const SP_CACHE_TTL = 1800;
+const SP_HOLA_BASE = 'https://www.hola-auto.ru';
+const SP_WEEN_BASE = 'https://ween.ru';
+
+/* ── HTTP / кэш ─────────────────────────────────────────────── */
+
+function sp_cacheDir(): string {
+    $dir = sys_get_temp_dir() . '/parser_html_cache';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0777, true);
+    }
+    return $dir;
+}
+
+function sp_httpGet(string $url, bool $follow = true): array {
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => $follow,
+        CURLOPT_MAXREDIRS      => 5,
+        CURLOPT_USERAGENT      => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYHOST => false,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT        => 30,
+        CURLOPT_HTTPHEADER     => [
+            'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language: ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+        ],
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $loc  = curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+    curl_close($ch);
+    return [
+        'code'     => $code,
+        'body'     => ($body === false ? null : (string) $body),
+        'location' => ($loc !== false ? (string) $loc : ''),
+    ];
+}
+
+function sp_fetchCached(string $url): ?string {
+    $file = sp_cacheDir() . '/' . md5($url) . '.html';
+    if (is_file($file) && (time() - (int) filemtime($file)) < SP_CACHE_TTL) {
+        $cached = file_get_contents($file);
+        if ($cached !== false && $cached !== '') {
+            return $cached;
+        }
+    }
+    $resp = sp_httpGet($url);
+    if ($resp['code'] !== 200 || $resp['body'] === null || $resp['body'] === '') {
+        return null;
+    }
+    file_put_contents($file, $resp['body']);
+    return $resp['body'];
+}
+
+/* ── Хелперы разбора HTML ───────────────────────────────────── */
+
+function sp_clean(string $html): string {
+    $s = preg_replace('/<br\s*\/?>/i', ', ', $html);
+    $s = strip_tags((string) $s);
+    $s = html_entity_decode((string) $s, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $s = str_replace("\xC2\xA0", ' ', (string) $s);
+    $s = preg_replace('/\s+/u', ' ', $s);
+    return trim((string) $s);
+}
+
+/** Кусок HTML от маркера начала до ближайшего маркера конца (или до конца документа). */
+function sp_slice(string $html, string $startMarker, ?string $endMarker = null): string {
+    $pos = strpos($html, $startMarker);
+    if ($pos === false) {
+        return '';
+    }
+    $seg = substr($html, $pos);
+    if ($endMarker !== null) {
+        $end = strpos($seg, $endMarker, strlen($startMarker));
+        if ($end !== false) {
+            $seg = substr($seg, 0, $end);
+        }
+    }
+    return $seg;
+}
+
+/** «(В) 60 x (Ш) 60 x (Д) 400 мм» -> [['Высота уп. (В)','60 мм'], ...] */
+function sp_splitPackSize(string $raw): array {
+    if (!preg_match('/\(В\)\s*([\d.,]+)\s*x\s*\(Ш\)\s*([\d.,]+)\s*x\s*\(Д\)\s*([\d.,]+)/iu', $raw, $m)) {
+        return [];
+    }
+    return [
+        ['Высота уп. (В)', trim($m[1]) . ' мм'],
+        ['Ширина уп. (Ш)', trim($m[2]) . ' мм'],
+        ['Длина уп. (Д)', trim($m[3]) . ' мм'],
+    ];
+}
+
+/** Период «09/02 - по н.в.» -> ['09/02', 'н.в.'] */
+function sp_period(string $raw): array {
+    $s   = str_replace(["\xE2\x80\x94", "\xE2\x80\x93"], '-', $raw);
+    $pos = strpos($s, '-');
+    if ($pos === false) {
+        return [$s !== '' ? $s : '', 'н.в.'];
+    }
+    $start = trim(substr($s, 0, $pos));
+    $end   = trim(substr($s, $pos + 1));
+    if ($end === '' || mb_stripos($end, 'по н.в.') !== false || $end === '->') {
+        $end = 'н.в.';
+    }
+    return [$start, $end];
+}
+
+/**
+ * Общий разбор блока применяемости.
+ * $headerPattern — регэксп с 2 группами: (1) атрибуты class, (2) текст заголовка.
+ * $darkLevels:
+ *   true  (HOLA) — уровень задаётся классом darken (марка без darken, модель с darken);
+ *   false (WEEN) — уровней нет: для каждой строки берём два последних заголовка слева
+ *                  (предпоследний = марка, последний = модель).
+ * Строки таблиц применяемости — ровно 6 <td>; строки с colspan/вложенными таблицами пропускаются.
+ */
+function sp_parseApplicability(string $html, string $segmentStart, string $headerPattern, bool $darkLevels): array {
+    $seg = sp_slice($html, $segmentStart);
+    if ($seg === '') {
+        return [];
+    }
+    foreach (['КУПИТЬ', '<footer'] as $stop) {
+        $cut = strpos($seg, $stop);
+        if ($cut !== false) {
+            $seg = substr($seg, 0, $cut);
+        }
+    }
+
+    $events = [];
+    if (preg_match_all($headerPattern, $seg, $mh, PREG_OFFSET_CAPTURE)) {
+        foreach ($mh[0] as $i => $full) {
+            $events[] = [
+                'pos'   => $full[1],
+                'type'  => 'header',
+                'dark'  => (strpos($mh[1][$i][0], 'darken') !== false),
+                'text'  => sp_clean($mh[2][$i][0]),
+            ];
+        }
+    }
+    if (preg_match_all('/<tr(?![^>]*colspan)[^>]*>([\s\S]*?)<\/tr>/u', $seg, $mr, PREG_OFFSET_CAPTURE)) {
+        foreach ($mr[0] as $i => $full) {
+            $inner = $mr[1][$i][0];
+            if (strpos($inner, '<table') !== false || strpos($inner, '<th') !== false) {
+                continue;
+            }
+            if (preg_match_all('/<td[^>]*>([\s\S]*?)<\/td>/u', $inner, $cells) && count($cells[1]) === 6) {
+                $events[] = [
+                    'pos'   => $full[1],
+                    'type'  => 'row',
+                    'cells' => array_map('sp_clean', $cells[1]),
+                ];
+            }
+        }
+    }
+    usort($events, function ($a, $b) { return $a['pos'] <=> $b['pos']; });
+
+    $rows       = [];
+    $brand      = '';
+    $model      = '';
+    $headersLog = []; // история заголовков для режима без уровней (WEEN)
+    foreach ($events as $e) {
+        if ($e['type'] === 'header') {
+            if ($e['text'] === '') {
+                continue;
+            }
+            if ($darkLevels) {
+                if ($e['dark']) {
+                    $model = $e['text'];
+                } else {
+                    $brand = $e['text'];
+                    $model = '';
+                }
+            } else {
+                $headersLog[] = $e['text'];
+                if (count($headersLog) > 2) {
+                    array_shift($headersLog);
+                }
+            }
+            continue;
+        }
+        if (!$darkLevels) {
+            $n     = count($headersLog);
+            $brand = $n >= 2 ? $headersLog[$n - 2] : ($n === 1 ? $headersLog[0] : '');
+            $model = $n >= 2 ? $headersLog[$n - 1] : '';
+        }
+        $c = $e['cells'];
+        [$sd, $ed] = sp_period($c[4]);
+        $engine = $c[5];
+        if ($engine === "\xE2\x80\x94" || $engine === '-' || $engine === '&mdash;' || $engine === '—') {
+            $engine = '';
+        }
+        $rows[] = [
+            'carMark'         => $brand,
+            'carModel'        => $model,
+            'carModification' => $c[0],
+            'engine'          => $engine,
+            'hp'              => preg_replace('/[^\d]/u', '', $c[2]),
+            'kw'              => preg_replace('/[^\d]/u', '', $c[3]),
+            'startDate'       => $sd,
+            'endDate'         => $ed,
+        ];
+    }
+    return $rows;
+}
+
+/* ── HOLA ───────────────────────────────────────────────────── */
+
+/** Артикул -> URL карточки. Сайт канонизирует адрес 301-редиректом на верную категорию. */
+function holaResolveUrl(string $article): ?string {
+    static $map = null;
+    $mapFile = sp_cacheDir() . '/hola_urls.json';
+    if ($map === null) {
+        $raw = is_file($mapFile) ? @file_get_contents($mapFile) : null;
+        $map = json_decode((string) $raw, true);
+        if (!is_array($map)) {
+            $map = [];
+        }
+    }
+    $a = mb_strtoupper(trim($article));
+    if (isset($map[$a])) {
+        return $map[$a];
+    }
+
+    $probe = SP_HOLA_BASE . '/production/shock-absorbers/' . rawurlencode($a) . '/';
+    $resp  = sp_httpGet($probe, false);
+    $url   = null;
+    if ($resp['code'] === 200) {
+        $url = $probe;
+    } elseif ($resp['code'] === 301 && !empty($resp['location'])) {
+        $loc = $resp['location'];
+        if ($loc[0] === '/') {
+            $loc = SP_HOLA_BASE . $loc;
+        }
+        if (stripos($loc, '/' . rawurlencode($a) . '/') !== false) {
+            $url = rtrim($loc, '/') . '/';
+        }
+    }
+    if ($url !== null) {
+        $map[$a] = $url;
+        @file_put_contents($mapFile, json_encode($map, JSON_UNESCAPED_SLASHES));
+    }
+    return $url;
+}
+
+function holaParseChars(string $html): array {
+    $seg = sp_slice($html, 'table_decorated', 'data-tabs-value=');
+    if ($seg === '') {
+        return [];
+    }
+    preg_match_all(
+        '/<tr[^>]*>\s*<td[^>]*>([^<]{2,60}?)\s*<\/td>\s*<td[^>]*class="right"[^>]*>([\s\S]*?)<\/td>/iu',
+        $seg, $m, PREG_SET_ORDER
+    );
+    $out = [];
+    foreach ($m as $x) {
+        $k = sp_clean($x[1]);
+        $v = sp_clean($x[2]);
+        if ($k !== '' && !isset($out[$k])) {
+            $out[$k] = $v;
+        }
+    }
+    return $out;
+}
+
+function holaCategory(string $html): string {
+    if (!preg_match_all('/<a[^>]+class="breads__item[^"]*"[^>]*>([\s\S]*?)<\/a>/u', $html, $m)) {
+        return '';
+    }
+    $links = array_values(array_filter(array_map('sp_clean', $m[1]), function ($v) { return $v !== ''; }));
+    $links = array_values(array_diff($links, ['Главная', 'Продукция']));
+    return empty($links) ? '' : (string) end($links);
+}
+
+function holaDescription(string $html): string {
+    if (preg_match('/<div class="formatted formatted__block">\s*([\s\S]*?)\s*<\/div>/u', $html, $m)) {
+        return sp_clean($m[1]);
+    }
+    return '';
+}
+
+function holaProductFlat(string $article): ?array {
+    $url = holaResolveUrl($article);
+    if ($url === null) {
+        return null;
+    }
+    $html = sp_fetchCached($url);
+    if ($html === null) {
+        return null;
+    }
+    $chars = holaParseChars($html);
+    if (empty($chars)) {
+        return null;
+    }
+    $name = isset($chars['Наименование']) ? $chars['Наименование'] : '';
+    if ($name === '' && preg_match('/<h1[^>]*>([\s\S]*?)<\/h1>/u', $html, $m)) {
+        $name = sp_clean($m[1]);
+    }
+
+    $dims = [];
+    foreach ($chars as $label => $value) {
+        if (in_array($label, ['Артикул', 'Наименование'], true) || $value === '') {
+            continue;
+        }
+        if ($label === 'Размер упаковки') {
+            foreach (sp_splitPackSize($value) as $pair) {
+                $dims[] = ['typeId' => null, 'type' => $pair[0], 'value' => $pair[1]];
+            }
+            continue;
+        }
+        $dims[] = ['typeId' => null, 'type' => $label, 'value' => $value];
+    }
+
+    return [
+        'article'        => isset($chars['Артикул']) ? $chars['Артикул'] : mb_strtoupper($article),
+        'name'           => $name,
+        'brand'          => 'HOLA',
+        'category'       => holaCategory($html),
+        'state'          => '',
+        'barCode'        => isset($chars['Штрихкод']) ? $chars['Штрихкод'] : '',
+        'packageCount'   => isset($chars['Кол-во в упаковке']) ? $chars['Кол-во в упаковке'] : '',
+        'volume'         => '',
+        'weight'         => isset($chars['Вес']) ? $chars['Вес'] : '',
+        'weightNetto'    => '',
+        'standard'       => '',
+        'dimensionsText' => '',
+        'dims'           => $dims,
+        'description'    => holaDescription($html),
+    ];
+}
+
+function holaProductApplicability(string $article): array {
+    $url = holaResolveUrl($article);
+    if ($url === null) {
+        return [];
+    }
+    $html = sp_fetchCached($url);
+    if ($html === null) {
+        return [];
+    }
+    return sp_parseApplicability(
+        $html,
+        'data-tabs-value="stock"',
+        '/<div class="accordion__group-header([^"]*)"[^>]*>\s*([\s\S]*?)\s*<\/div>/u',
+        true
+    );
+}
+
+/* ── WEEN ───────────────────────────────────────────────────── */
+
+/** Артикул -> URL карточки. Пробуем /product/prof/ затем /product/accessories/. */
+function weenResolveUrl(string $article): ?string {
+    $slug = rawurlencode(mb_strtolower(trim($article)));
+    foreach (['prof', 'accessories'] as $type) {
+        $url  = SP_WEEN_BASE . '/product/' . $type . '/' . $slug;
+        $resp = sp_httpGet($url, false);
+        if ($resp['code'] === 200 && $resp['body'] !== null && $resp['body'] !== '') {
+            file_put_contents(
+                sp_cacheDir() . '/' . md5($url) . '.html',
+                $resp['body']
+            );
+            return $url;
+        }
+    }
+    return null;
+}
+
+function weenParseChars(string $html): array {
+    if (preg_match_all(
+        '/<li class="chars__item">\s*<span class="chars__heading">\s*([\s\S]*?)\s*<\/span>\s*<span class="chars__text">\s*([\s\S]*?)\s*<\/span>/u',
+        $html, $m, PREG_SET_ORDER
+    )) {
+        $out = [];
+        foreach ($m as $x) {
+            $k = sp_clean($x[1]);
+            $v = sp_clean($x[2]);
+            if ($k !== '' && !isset($out[$k])) {
+                $out[$k] = $v;
+            }
+        }
+        return $out;
+    }
+    return [];
+}
+
+function weenCategory(string $html): string {
+    if (preg_match_all('/<a[^>]+class="crumbs__item[^"]*"[^>]*>([\s\S]*?)<\/a>/u', $html, $m)) {
+        $links = array_values(array_filter(array_map('sp_clean', $m[1]), function ($v) { return $v !== ''; }));
+        $links = array_values(array_diff($links, ['Главная']));
+        return empty($links) ? '' : (string) end($links);
+    }
+    return '';
+}
+
+function weenDescription(string $html): string {
+    if (preg_match('/<div class="art-prof-intro__text">\s*([\s\S]*?)\s*<\/div>/u', $html, $m)) {
+        return sp_clean($m[1]);
+    }
+    return '';
+}
+
+function weenProductFlat(string $article): ?array {
+    $url = weenResolveUrl($article);
+    if ($url === null) {
+        return null;
+    }
+    $html = sp_fetchCached($url);
+    if ($html === null) {
+        return null;
+    }
+    $chars = weenParseChars($html);
+    if (empty($chars)) {
+        return null;
+    }
+    $name = '';
+    if (preg_match('/<h1[^>]*>([\s\S]*?)<\/h1>/u', $html, $m)) {
+        $name = sp_clean($m[1]);
+    }
+
+    $dims = [];
+    foreach ($chars as $label => $value) {
+        if (in_array($label, ['Артикул', 'Наименование'], true) || $value === '') {
+            continue;
+        }
+        if ($label === 'Размер упаковки') {
+            foreach (sp_splitPackSize($value) as $pair) {
+                $dims[] = ['typeId' => null, 'type' => $pair[0], 'value' => $pair[1]];
+            }
+            continue;
+        }
+        $dims[] = ['typeId' => null, 'type' => $label, 'value' => $value];
+    }
+
+    return [
+        'article'        => isset($chars['Артикул']) ? $chars['Артикул'] : mb_strtoupper($article),
+        'name'           => $name !== '' ? $name : (isset($chars['Наименование']) ? $chars['Наименование'] : ''),
+        'brand'          => 'WEEN',
+        'category'       => weenCategory($html),
+        'state'          => '',
+        'barCode'        => isset($chars['Штрихкод']) ? $chars['Штрихкод'] : '',
+        'packageCount'   => isset($chars['Кол-во в упаковке']) ? $chars['Кол-во в упаковке'] : '',
+        'volume'         => '',
+        'weight'         => isset($chars['Вес']) ? $chars['Вес'] : '',
+        'weightNetto'    => '',
+        'standard'       => '',
+        'dimensionsText' => '',
+        'dims'           => $dims,
+        'description'    => weenDescription($html),
+    ];
+}
+
+function weenProductApplicability(string $article): array {
+    $url = weenResolveUrl($article);
+    if ($url === null) {
+        return [];
+    }
+    $html = sp_fetchCached($url);
+    if ($html === null) {
+        return [];
+    }
+    return sp_parseApplicability(
+        $html,
+        '<div class="accordion-auto"',
+        '/<div class="accordion__group-header([^"]*)"[^>]*>\s*<span[^>]*>([\s\S]*?)\s*<\/span>/u',
+        false
+    );
+}

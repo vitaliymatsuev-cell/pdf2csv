@@ -462,6 +462,7 @@ body{
   white-space:normal;
 }
 .kp-gw-menu-item:hover{background:#e8f0fe;color:#1a73e8}
+.kp-gw-menu-item[hidden]{display:none}
 .kp-gw-toolbar{
   display:flex;
   gap:8px;

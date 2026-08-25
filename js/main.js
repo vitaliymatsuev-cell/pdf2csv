@@ -60,6 +60,14 @@
     parsing: false
   };
 
+  var GW_SITES = ['goodwill', 'hola', 'ween'];
+  var GW_TASKS = {
+    goodwill: ['analogs', 'card', 'applicability'],
+    hola:     ['card', 'applicability'],
+    ween:     ['card', 'applicability']
+  };
+  var GW_LABELS = { analogs: 'Аналоги', card: 'Карточка товара', applicability: 'Применяемость' };
+
   function log(msg, type) {
     var logEl = document.getElementById('kpLog');
     if (!logEl) return;
@@ -125,7 +133,7 @@
 
   function setActiveSite(site) {
     state.activeSite = site;
-    if (site !== 'goodwill') state.gwTask = null;
+    if (GW_SITES.indexOf(site) < 0) state.gwTask = null;
     var hidden = document.getElementById('activeSite');
     if (hidden) hidden.value = site;
     document.querySelectorAll('.kp-kpi--parser').forEach(function (el) {
@@ -803,8 +811,8 @@
 
   async function startFullParse() {
     if (state.parsing) return;
-    if (state.activeSite === 'goodwill' && state.gwTask) {
-      runGoodwill(state.gwTask, state.articles);
+    if (GW_SITES.indexOf(state.activeSite) >= 0 && state.gwTask) {
+      runSiteTask(state.activeSite, state.gwTask, state.articles);
       return;
     }
     if (state.rows.length === 0) { log('\u041d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 \u0434\u043b\u044f \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u0430', 'error'); return; }
@@ -861,8 +869,8 @@
 
   function startParse() {
     if (state.parsing) return;
-    if (state.activeSite === 'goodwill' && state.gwTask) {
-      runGoodwill(state.gwTask, state.articles);
+    if (GW_SITES.indexOf(state.activeSite) >= 0 && state.gwTask) {
+      runSiteTask(state.activeSite, state.gwTask, state.articles);
       return;
     }
     if (state.articles.length === 0) { log('\u041d\u0435\u0442 \u0430\u0440\u0442\u0438\u043a\u0443\u043b\u043e\u0432 \u0434\u043b\u044f \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u0430', 'error'); return; }
@@ -1729,9 +1737,9 @@
     document.body.removeChild(ta);
   }
 
-  function runGoodwill(type, articles) {
+  function runSiteTask(site, type, articles) {
     if (state.mode !== MODE_PARSING) setMode(MODE_PARSING);
-    setActiveSite('goodwill');
+    setActiveSite(site);
     articles = (articles && articles.length) ? articles : state.articles;
     state.parsing = true;
     enableButtons(false);
@@ -1745,11 +1753,13 @@
       log('Нет артикулов: загрузите Excel и переключитесь в режим парсинга', 'error');
       return;
     }
-    var label = { analogs: 'Аналоги', card: 'Карточка товара', applicability: 'Применяемость' }[type] || type;
-    log('GoodWill (' + label + '): запрос для ' + articles.length + ' артикулов...');
+    var label = GW_LABELS[type] || type;
+    var siteUpper = site === 'goodwill' ? 'GoodWill' : site.toUpperCase();
+    log(siteUpper + ' (' + label + '): запрос для ' + articles.length + ' артикулов...');
 
+    var action = (site === 'goodwill' ? 'goodwill_' : site + '_') + type;
     var formData = new FormData();
-    formData.append('action', 'goodwill_' + type);
+    formData.append('action', action);
     formData.append('articles', articles.join('\n'));
     var xhr = new XMLHttpRequest();
     xhr.open('POST', 'api.php', true);
@@ -1759,9 +1769,33 @@
         var resp = JSON.parse(xhr.responseText);
         if (!resp.ok) { log('Ошибка: ' + (resp.error || ''), 'error'); return; }
         if (type === 'card') {
-          if (resp.products && resp.products.length) {
-            renderGwCard(resp.products);
-            log('Карточки получены: ' + resp.products.length + ' из ' + resp.total, 'success');
+          var products = resp.products || resp.rows || [];
+          if (products.length) {
+            if (site === 'goodwill') {
+              renderGwCard(products);
+            } else {
+              var headers = ['№', 'Артикул', 'Бренд', 'Наименование', 'Категория', 'ШК', 'В упак.', 'Вес'];
+              var dims = {};
+              var dimOrder = [];
+              products.forEach(function (p) {
+                (p.dims || []).forEach(function (d) {
+                  var key = d.type || '';
+                  if (!dims[key]) { dims[key] = key; dimOrder.push(key); }
+                });
+              });
+              dimOrder.forEach(function (k) { headers.push(k); });
+              var rows = products.map(function (p, i) {
+                var r = [i + 1, p.article, p.brand, p.name, p.category, p.barCode, p.packageCount, p.weight];
+                dimOrder.forEach(function (k) {
+                  var found = (p.dims || []).find(function (d) { return d.type === k; });
+                  r.push(found ? found.value : '');
+                });
+                return r;
+              });
+              renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
+              showCenterTable('kpTable');
+            }
+            log('Карточки получены: ' + products.length + ' из ' + resp.total, 'success');
           } else { log('Карточки не найдены', 'error'); }
         } else if (type === 'analogs') {
           if (resp.results && resp.results.length) {
@@ -1777,8 +1811,10 @@
           if (resp.rows && resp.rows.length) {
             var headers = ['№', 'Исх. артикул', 'Марка', 'Модель', 'Модификация', 'Двигатель', 'л.с.', 'кВт', 'Период'];
             var rows = resp.rows.map(function (r, i) {
-              return [i + 1, r.article, r.carMark, r.carModel, r.carModification, r.engine, r.hp, r.kw,
-                ((r.startDate || '') + ' – ' + (r.endDate || ''))];
+              var sd = r.startDate || '';
+              var ed = r.endDate || '';
+              var period = sd && ed ? sd + ' – ' + ed : (sd || ed || '');
+              return [i + 1, r.article, r.carMark, r.carModel, r.carModification, r.engine, r.hp, r.kw, period];
             });
             renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
             showCenterTable('kpTable');
@@ -1797,34 +1833,47 @@
     xhr.send(formData);
   }
 
-  function initGoodwillMenu() {
-    var btn = document.getElementById('kpiParserGoodwill');
+  function initSiteMenu() {
     var menu = document.getElementById('kpGwMenu');
-    if (!btn || !menu) return;
+    if (!menu) return;
 
-    btn.addEventListener('contextmenu', function (e) {
+    var analogsItem = menu.querySelector('[data-gw="analogs"]');
+
+    function openMenu(e, site) {
       e.preventDefault();
-      setActiveSite('goodwill');
+      setActiveSite(site);
+      if (analogsItem) analogsItem.hidden = (site !== 'goodwill');
       menu.style.left = e.clientX + 'px';
       menu.style.top = e.clientY + 'px';
       menu.hidden = false;
       hideUgaModal();
+    }
+
+    GW_SITES.forEach(function (site) {
+      var btnId = site === 'goodwill' ? 'kpiParserGoodwill' : (site === 'hola' ? 'kpiParserHola' : 'kpiParserWeen');
+      var btn = document.getElementById(btnId);
+      if (btn) {
+        btn.addEventListener('contextmenu', function (e) { openMenu(e, site); });
+      }
     });
 
     menu.querySelectorAll('.kp-gw-menu-item').forEach(function (item) {
       item.addEventListener('click', function () {
         var type = item.getAttribute('data-gw');
         menu.hidden = true;
-        setActiveSite('goodwill');
         state.gwTask = type;
-        var gwLabels = { analogs: 'Аналоги', card: 'Карточка товара', applicability: 'Применяемость' };
-        log('GoodWill: выбран режим «' + (gwLabels[type] || type) + '». Нажмите «Запустить парсинг» для запуска.', 'success');
+        log((state.activeSite === 'goodwill' ? 'GoodWill' : state.activeSite.toUpperCase()) +
+          ': выбран режим «' + (GW_LABELS[type] || type) + '». Нажмите «Запустить парсинг» для запуска.', 'success');
       });
     });
 
     document.addEventListener('click', function (e) {
       if (menu.hidden) return;
-      if (!menu.contains(e.target) && e.target !== btn) menu.hidden = true;
+      var btns = GW_SITES.map(function (s) {
+        return document.getElementById(s === 'goodwill' ? 'kpiParserGoodwill' : (s === 'hola' ? 'kpiParserHola' : 'kpiParserWeen'));
+      });
+      var clickedBtn = btns.some(function (b) { return b && b.contains(e.target); });
+      if (!menu.contains(e.target) && !clickedBtn) menu.hidden = true;
     });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') menu.hidden = true; });
     window.addEventListener('scroll', function () { menu.hidden = true; }, true);
@@ -1842,7 +1891,7 @@
     initDropzone();
     initButtons();
     initModeToggle();
-    initGoodwillMenu();
+    initSiteMenu();
     initUgaModal();
     setMode(MODE_MONITORING);
     log('\u0421\u0438\u0441\u0442\u0435\u043c\u0430 \u0433\u043e\u0442\u043e\u0432\u0430. \u0420\u0435\u0436\u0438\u043c: \u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 \u0446\u0435\u043d.');

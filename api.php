@@ -372,6 +372,55 @@ switch ($action) {
             'rows'   => $rows
         ]);
 
+    case 'hola_card':
+    case 'hola_applicability':
+    case 'ween_card':
+    case 'ween_applicability':
+        require_once __DIR__ . '/parsers/site_products.php';
+
+        $raw      = $_POST['articles'] ?? '';
+        $articles = array_values(array_filter(array_map('trim', explode("\n", $raw))));
+        if (empty($articles)) {
+            sendJson(['ok' => false, 'error' => 'Нет артикулов для запроса']);
+        }
+
+        $rows     = [];
+        $errors   = 0;
+        $total    = count($articles);
+        $isCard   = in_array($action, ['hola_card', 'ween_card'], true);
+        $isHola   = str_starts_with($action, 'hola_');
+        foreach ($articles as $idx => $article) {
+            if ($isCard) {
+                $flat = $isHola ? holaProductFlat($article) : weenProductFlat($article);
+                if (!empty($flat)) {
+                    $flat['article'] = $article;
+                    $rows[]          = $flat;
+                } else {
+                    $errors++;
+                }
+            } else {
+                $app = $isHola ? holaProductApplicability($article) : weenProductApplicability($article);
+                if (!empty($app)) {
+                    foreach ($app as $a) {
+                        $a['article'] = $article;
+                        $rows[]       = $a;
+                    }
+                } else {
+                    $errors++;
+                }
+            }
+            if ($idx < $total - 1) {
+                usleep(random_int(3000000, 10000000));
+            }
+        }
+        sendJson([
+            'ok'     => true,
+            'total'  => $total,
+            'count'  => count($rows),
+            'errors' => $errors,
+            'rows'   => $rows,
+        ]);
+
     default:
         sendJson(['ok' => false, 'error' => 'Неизвестное действие: ' . $action]);
 }
