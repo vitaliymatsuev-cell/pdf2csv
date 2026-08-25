@@ -35,6 +35,12 @@ define('SITES', json_encode([
         'url_pattern' => '',
         'brand' => 'Костромской фильтр',
         'parser_class' => ''
+    ],
+    'dzaf' => [
+        'name' => 'ДЗАФ (dzaf.ru)',
+        'url_pattern' => '',
+        'brand' => 'ДЗАФ',
+        'parser_class' => ''
     ]
 ]));
 

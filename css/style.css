@@ -102,7 +102,9 @@ body{
 .kp-kpi--accent .kp-kpi-val{color:var(--md-primary)}
 .kp-kpi--warn .kp-kpi-val{color:var(--md-warning)}
 .kp-kpi.is-good .kp-kpi-val{color:var(--md-success)}
-.kp-kpi--parser{position:relative}
+.kp-kpi--parser{position:relative;cursor:pointer}
+.kp-kpi-icon{width:36px;height:36px;object-fit:contain;border-radius:4px;flex-shrink:0}
+.kp-kpi--parser.is-active .kp-kpi-icon{filter:drop-shadow(0 0 2px rgba(26,115,232,.5))}
 .kp-kpi--parser.is-active{
   border-color:var(--md-primary);
   background:var(--md-primary-container);

@@ -729,24 +729,25 @@ function lynxNormalizeMonthYear(string $raw): string {
 /* ── Костромской фильтр (afilter.ru) ─────────────────────────── */
 
 const SP_AFILTER_BASE = 'https://afilter.ru';
+const SP_DZAF_BASE    = 'https://dzaf.ru';
 
 /** Артикул -> URL карточки. Поиск через /poisk?Search[search]=... */
-function afilterResolveUrl(string $article): ?string {
-    static $map = null;
-    $mapFile = sp_cacheDir() . '/afilter_urls.json';
-    if ($map === null) {
+function afilterResolveUrl(string $article, string $baseUrl = SP_AFILTER_BASE): ?string {
+    static $maps = [];
+    $cacheKey = md5($baseUrl);
+    if (!isset($maps[$cacheKey])) {
+        $slug = preg_replace('/[^a-z0-9]/i', '', parse_url($baseUrl, PHP_URL_HOST));
+        $mapFile = sp_cacheDir() . '/' . $slug . '_urls.json';
         $raw = is_file($mapFile) ? @file_get_contents($mapFile) : null;
-        $map = json_decode((string) $raw, true);
-        if (!is_array($map)) {
-            $map = [];
-        }
+        $maps[$cacheKey] = ['file' => $mapFile, 'data' => json_decode((string) $raw, true) ?: []];
     }
+    $map = &$maps[$cacheKey]['data'];
     $a = mb_strtoupper(trim($article));
     if (isset($map[$a])) {
         return $map[$a];
     }
 
-    $searchUrl = SP_AFILTER_BASE . '/poisk?' . http_build_query(['Search' => ['search' => $article]]);
+    $searchUrl = $baseUrl . '/poisk?' . http_build_query(['Search' => ['search' => $article]]);
     $html = sp_fetchCached($searchUrl);
     if ($html === null) {
         return null;
@@ -759,9 +760,9 @@ function afilterResolveUrl(string $article): ?string {
             $href     = $x[1];
             $hrefSlug = preg_replace('/[^a-z0-9]/i', '', mb_strtolower($href));
             if ($slug !== '' && strpos($hrefSlug, $slug) !== false) {
-                $url = SP_AFILTER_BASE . $href;
+                $url = $baseUrl . $href;
                 $map[$a] = $url;
-                @file_put_contents($mapFile, json_encode($map, JSON_UNESCAPED_SLASHES));
+                @file_put_contents($maps[$cacheKey]['file'], json_encode($map, JSON_UNESCAPED_SLASHES));
                 return $url;
             }
         }
@@ -816,7 +817,7 @@ function afilterParseDims(string $html): array {
 }
 
 /** Ссылки на документы (PDF) — <a class="doc" href="..."> */
-function afilterParseDocs(string $html): array {
+function afilterParseDocs(string $html, string $baseUrl = SP_AFILTER_BASE): array {
     $docs = [];
     if (preg_match_all('/<a[^>]+class="doc"[^>]+href="([^"]+)"[^>]*>/i', $html, $m)) {
         foreach ($m[1] as $href) {
@@ -825,7 +826,7 @@ function afilterParseDocs(string $html): array {
                 continue;
             }
             if ($href[0] === '/') {
-                $href = SP_AFILTER_BASE . $href;
+                $href = $baseUrl . $href;
             }
             $docs[] = $href;
         }
@@ -833,8 +834,8 @@ function afilterParseDocs(string $html): array {
     return $docs;
 }
 
-function afilterProductFlat(string $article): ?array {
-    $url = afilterResolveUrl($article);
+function afilterProductFlat(string $article, string $baseUrl = SP_AFILTER_BASE, string $brand = 'Костромской фильтр'): ?array {
+    $url = afilterResolveUrl($article, $baseUrl);
     if ($url === null) {
         return null;
     }
@@ -850,7 +851,7 @@ function afilterProductFlat(string $article): ?array {
 
     $params = afilterParseParams($html);
     $dims   = afilterParseDims($html);
-    $docs   = afilterParseDocs($html);
+    $docs   = afilterParseDocs($html, $baseUrl);
 
     $description = '';
     if (preg_match('/<div[^>]*class="prose"[^>]*>([\s\S]*?)<\/div>/u', $html, $m)) {
@@ -860,7 +861,7 @@ function afilterProductFlat(string $article): ?array {
     return [
         'article'        => isset($params['Артикул:']) ? $params['Артикул:'] : mb_strtoupper($article),
         'name'           => $name,
-        'brand'          => 'Костромской фильтр',
+        'brand'          => $brand,
         'category'       => '',
         'state'          => '',
         'barCode'        => '',
@@ -878,8 +879,8 @@ function afilterProductFlat(string $article): ?array {
     ];
 }
 
-function afilterProductAnalogs(string $article): array {
-    $url = afilterResolveUrl($article);
+function afilterProductAnalogs(string $article, string $baseUrl = SP_AFILTER_BASE, string $brand = 'Костромской фильтр'): array {
+    $url = afilterResolveUrl($article, $baseUrl);
     if ($url === null) {
         return [];
     }
@@ -898,7 +899,7 @@ function afilterProductAnalogs(string $article): array {
             if ($a !== '') {
                 $results[] = [
                     'article'    => $article,
-                    'brand'      => 'Костромской фильтр',
+                    'brand'      => $brand,
                     'oem_article' => $a,
                     'oem_brand'  => '',
                 ];
@@ -913,7 +914,7 @@ function afilterProductAnalogs(string $article): array {
             if ($a !== '') {
                 $results[] = [
                     'article'    => $article,
-                    'brand'      => 'Костромской фильтр',
+                    'brand'      => $brand,
                     'oem_article' => $a,
                     'oem_brand'  => '',
                 ];
@@ -922,4 +923,14 @@ function afilterProductAnalogs(string $article): array {
     }
 
     return $results;
+}
+
+/* ── ДЗАФ (dzaf.ru) — обёртки над afilter-логикой ──────────── */
+
+function dzafProductFlat(string $article): ?array {
+    return afilterProductFlat($article, SP_DZAF_BASE, 'ДЗАФ');
+}
+
+function dzafProductAnalogs(string $article): array {
+    return afilterProductAnalogs($article, SP_DZAF_BASE, 'ДЗАФ');
 }

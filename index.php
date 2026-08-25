@@ -56,25 +56,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       <span class="kp-kpi-val" id="kpiModeIcon">&#128200;</span>
       <span class="kp-kpi-lbl" id="kpiModeLabel">Мониторинг цен</span>
     </div>
-    <div class="kp-kpi kp-kpi--parser is-active" data-site="hola" id="kpiParserHola" title="Выбрать парсер HOLA">
-      <span class="kp-kpi-val" id="kpiParserHolaIcon">&#128269;</span>
-      <span class="kp-kpi-lbl">HOLA</span>
+    <div class="kp-kpi kp-kpi--parser is-active" data-site="hola" id="kpiParserHola" title="HOLA">
+      <img class="kp-kpi-icon" src="https://www.hola-auto.ru/resource/static/images/svg/logo.svg" alt="HOLA" onerror="this.style.display='none'">
     </div>
-    <div class="kp-kpi kp-kpi--parser" data-site="ween" id="kpiParserWeen" title="Выбрать парсер WEEN">
-      <span class="kp-kpi-val" id="kpiParserWeenIcon">&#128269;</span>
-      <span class="kp-kpi-lbl">WEEN</span>
+    <div class="kp-kpi kp-kpi--parser" data-site="ween" id="kpiParserWeen" title="WEEN">
+      <img class="kp-kpi-icon" src="https://ween.ru/img/misc/logo-ween2.png" alt="WEEN" onerror="this.style.display='none'">
     </div>
-    <div class="kp-kpi kp-kpi--parser" data-site="goodwill" id="kpiParserGoodwill" title="Выбрать парсер GoodWill">
-      <span class="kp-kpi-val" id="kpiParserGoodwillIcon">&#128269;</span>
-      <span class="kp-kpi-lbl">GoodWill</span>
+    <div class="kp-kpi kp-kpi--parser" data-site="goodwill" id="kpiParserGoodwill" title="GoodWill">
+      <img class="kp-kpi-icon" src="/img/logo-goodwill.svg" alt="GoodWill" onerror="this.style.display='none'">
     </div>
-    <div class="kp-kpi kp-kpi--parser" data-site="lynx" id="kpiParserLynx" title="Выбрать парсер LynxAuto">
-      <span class="kp-kpi-val" id="kpiParserLynxIcon">&#128269;</span>
-      <span class="kp-kpi-lbl">LynxAuto</span>
+    <div class="kp-kpi kp-kpi--parser" data-site="lynx" id="kpiParserLynx" title="LynxAuto">
+      <img class="kp-kpi-icon" src="https://ecatalogue.lynxauto.jp/files/logo.svg" alt="LynxAuto" onerror="this.style.display='none'">
     </div>
-    <div class="kp-kpi kp-kpi--parser" data-site="afilter" id="kpiParserAfilter" title="Выбрать парсер Костромской фильтр">
-      <span class="kp-kpi-val" id="kpiParserAfilterIcon">&#128269;</span>
-      <span class="kp-kpi-lbl">Костр.фильтр</span>
+    <div class="kp-kpi kp-kpi--parser" data-site="afilter" id="kpiParserAfilter" title="Костромской фильтр">
+      <img class="kp-kpi-icon" src="https://afilter.ru/upload/icms/images/parameters/image_36.svg" alt="Костр.фильтр" onerror="this.style.display='none'">
+    </div>
+    <div class="kp-kpi kp-kpi--parser" data-site="dzaf" id="kpiParserDzaf" title="ДЗАФ">
+      <img class="kp-kpi-icon" src="https://dzaf.ru/favicon-32x32.png" alt="ДЗАФ" onerror="this.style.display='none'">
     </div>
   </section>
 
