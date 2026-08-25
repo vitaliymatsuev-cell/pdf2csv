@@ -56,6 +56,7 @@
     ugaResults: {},
     dnrResults: {},
     gwCard: [],
+    gwTask: null,
     parsing: false
   };
 
@@ -124,6 +125,7 @@
 
   function setActiveSite(site) {
     state.activeSite = site;
+    if (site !== 'goodwill') state.gwTask = null;
     var hidden = document.getElementById('activeSite');
     if (hidden) hidden.value = site;
     document.querySelectorAll('.kp-kpi--parser').forEach(function (el) {
@@ -794,12 +796,17 @@
       };
       xhr.onerror = function () { resolve({ ok: false, error: '\u041e\u0448\u0438\u0431\u043a\u0430 \u0441\u0435\u0442\u0438', results: [] }); };
       xhr.ontimeout = function () { resolve({ ok: false, error: '\u0422\u0430\u0439\u043c\u0430\u0443\u0442', results: [] }); };
-      xhr.send(formData);
+    xhr.addEventListener('loadend', function () { state.parsing = false; setProcessing(false); enableButtons(true); });
+    xhr.send(formData);
     });
   }
 
   async function startFullParse() {
     if (state.parsing) return;
+    if (state.activeSite === 'goodwill' && state.gwTask) {
+      runGoodwill(state.gwTask, state.articles);
+      return;
+    }
     if (state.rows.length === 0) { log('\u041d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 \u0434\u043b\u044f \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u0430', 'error'); return; }
     state.parsing = true;
     enableButtons(false);
@@ -854,6 +861,10 @@
 
   function startParse() {
     if (state.parsing) return;
+    if (state.activeSite === 'goodwill' && state.gwTask) {
+      runGoodwill(state.gwTask, state.articles);
+      return;
+    }
     if (state.articles.length === 0) { log('\u041d\u0435\u0442 \u0430\u0440\u0442\u0438\u043a\u0443\u043b\u043e\u0432 \u0434\u043b\u044f \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u0430', 'error'); return; }
     state.parsing = true;
     enableButtons(false);
@@ -1594,20 +1605,6 @@
 
   /* === GoodWill: ПКМ-меню (Аналоги / Карточка / Применяемость) === */
 
-  function getRawArticles() {
-    var col = state.detectedArticleCol;
-    var out = [];
-    var seen = {};
-    if (col < 0) return out;
-    state.rows.forEach(function (row) {
-      var v = String(row[col] || '').trim();
-      if (v === '' || v.length < 2) return;
-      var k = v.toUpperCase();
-      if (!seen[k]) { seen[k] = true; out.push(v); }
-    });
-    return out;
-  }
-
   function showCenterTable(target) {
     ['kpTableMonitoring', 'kpTable', 'kpTableGw'].forEach(function (id) {
       var t = document.getElementById(id);
@@ -1646,33 +1643,56 @@
     });
   }
 
+  function buildGwCardTable() {
+    var baseHeaders = ['№', 'Артикул', 'Наименование', 'Категория', 'Статус', 'Штрих-код',
+      'Групп. тара', 'Объём, м³', 'Вес брутто, кг', 'Вес нетто, кг'];
+    var dimTypes = [];
+    var seenDim = {};
+    state.gwCard.forEach(function (p) {
+      (p.dims || []).forEach(function (d) {
+        if (!seenDim[d.typeId]) { seenDim[d.typeId] = true; dimTypes.push({ typeId: d.typeId, type: d.type }); }
+      });
+    });
+    dimTypes.sort(function (a, b) { return a.typeId - b.typeId; });
+    var headers = baseHeaders.slice();
+    dimTypes.forEach(function (d) { headers.push(d.type); });
+    headers.push('Описание');
+    var rows = state.gwCard.map(function (p, i) {
+      var byType = {};
+      (p.dims || []).forEach(function (d) { byType[d.typeId] = d.value; });
+      var row = [i + 1, p.article, p.name, p.category, p.state, p.barCode, p.packageCount,
+        p.volume, p.weight, p.weightNetto];
+      dimTypes.forEach(function (d) { row.push(byType[d.typeId] || ''); });
+      row.push(p.description);
+      return row;
+    });
+    return { headers: headers, rows: rows, dimTypes: dimTypes };
+  }
+
   function renderGwCard(products) {
     state.gwCard = products;
-    var headers = ['№', 'Артикул', 'Наименование', 'Категория', 'Статус', 'Штрих-код',
-      'Групп. тара', 'Объём, м³', 'Вес брутто, кг', 'Вес нетто, кг', 'Размеры', 'Описание'];
-    var rowCells = products.map(function (p, i) {
-      return [i + 1, p.article, p.name, p.category, p.state, p.barCode, p.packageCount,
-        p.volume, p.weight, p.weightNetto, p.dimensionsText, p.description];
-    });
-    renderGenericTable(headers, rowCells, { tableId: 'kpTableGw', tbodyId: 'kpTableGwBody' });
+    var t = buildGwCardTable();
+    renderGenericTable(t.headers, t.rows, { tableId: 'kpTableGw', tbodyId: 'kpTableGwBody' });
     showCenterTable('kpTableGw');
   }
 
   function exportGwExcel() {
     if (!state.gwCard || !state.gwCard.length) { log('Нет данных карточки', 'error'); return; }
     if (typeof XLSX === 'undefined') { log('Библиотека XLSX недоступна', 'error'); return; }
-    var headers = {
-      '№': null, 'Артикул': 'article', 'Наименование': 'name', 'Категория': 'category',
+    var t = buildGwCardTable();
+    var baseMap = { '№': null, 'Артикул': 'article', 'Наименование': 'name', 'Категория': 'category',
       'Статус': 'state', 'Штрих-код': 'barCode', 'Групп. тара': 'packageCount',
-      'Объём, м³': 'volume', 'Вес брутто, кг': 'weight', 'Вес нетто, кг': 'weightNetto',
-      'Размеры': 'dimensionsText', 'Описание': 'description'
-    };
+      'Объём, м³': 'volume', 'Вес брутто, кг': 'weight', 'Вес нетто, кг': 'weightNetto' };
     var data = state.gwCard.map(function (p, i) {
+      var byType = {};
+      (p.dims || []).forEach(function (d) { byType[d.type] = d.value; });
       var o = {};
       o['№'] = i + 1;
-      Object.keys(headers).forEach(function (h) {
-        if (h !== '№') o[h] = p[headers[h]];
+      Object.keys(baseMap).forEach(function (h) {
+        if (h !== '№') o[h] = p[baseMap[h]];
       });
+      t.dimTypes.forEach(function (d) { o[d.type] = byType[d.type] || ''; });
+      o['Описание'] = p.description;
       return o;
     });
     var ws = XLSX.utils.json_to_sheet(data);
@@ -1684,13 +1704,9 @@
 
   function copyGwCard() {
     if (!state.gwCard || !state.gwCard.length) { log('Нет данных карточки', 'error'); return; }
-    var headers = ['№', 'Артикул', 'Наименование', 'Категория', 'Статус', 'Штрих-код',
-      'Групп. тара', 'Объём, м³', 'Вес брутто, кг', 'Вес нетто, кг', 'Размеры', 'Описание'];
-    var lines = [headers.join('\t')];
-    state.gwCard.forEach(function (p, i) {
-      lines.push([i + 1, p.article, p.name, p.category, p.state, p.barCode, p.packageCount,
-        p.volume, p.weight, p.weightNetto, p.dimensionsText, p.description].join('\t'));
-    });
+    var t = buildGwCardTable();
+    var lines = [t.headers.join('\t')];
+    t.rows.forEach(function (r) { lines.push(r.join('\t')); });
     var text = lines.join('\n');
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () {
@@ -1713,11 +1729,19 @@
     document.body.removeChild(ta);
   }
 
-  function callGoodwill(type) {
+  function runGoodwill(type, articles) {
     if (state.mode !== MODE_PARSING) setMode(MODE_PARSING);
     setActiveSite('goodwill');
-    var articles = getRawArticles();
+    articles = (articles && articles.length) ? articles : state.articles;
+    state.parsing = true;
+    enableButtons(false);
+    setStage('upload', 'done');
+    setStage('read', 'done');
+    setStage('parse', 'active');
     if (articles.length === 0) {
+      state.parsing = false;
+      setProcessing(false);
+      enableButtons(true);
       log('Нет артикулов: загрузите Excel и переключитесь в режим парсинга', 'error');
       return;
     }
@@ -1764,6 +1788,9 @@
       } catch (e) {
         log('Ошибка разбора ответа: ' + e.message, 'error');
       }
+      state.parsing = false;
+      setProcessing(false);
+      enableButtons(true);
     };
     xhr.onerror = function () { log('Ошибка сети', 'error'); };
     xhr.ontimeout = function () { log('Таймаут (10 мин)', 'error'); };
@@ -1788,7 +1815,10 @@
       item.addEventListener('click', function () {
         var type = item.getAttribute('data-gw');
         menu.hidden = true;
-        callGoodwill(type);
+        setActiveSite('goodwill');
+        state.gwTask = type;
+        var gwLabels = { analogs: 'Аналоги', card: 'Карточка товара', applicability: 'Применяемость' };
+        log('GoodWill: выбран режим «' + (gwLabels[type] || type) + '». Нажмите «Запустить парсинг» для запуска.', 'success');
       });
     });
 

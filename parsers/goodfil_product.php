@@ -208,11 +208,19 @@ function goodfilProductFlat(string $query): ?array {
     }
     $d = $info['raw'];
 
-    $dims = [];
+    $dimsText = [];
     foreach ($info['dimensions'] as [$type, $val]) {
         if ($val !== '') {
-            $dims[] = $type . ': ' . $val;
+            $dimsText[] = $type . ': ' . $val;
         }
+    }
+    $dims = [];
+    foreach (($d['productDimensions'] ?? []) as $dim) {
+        $dims[] = [
+            'typeId' => (int) ($dim['dimensionTypeID'] ?? 0),
+            'type'   => (string) ($dim['dimensionType'] ?? ''),
+            'value'  => (string) ($dim['value'] ?? ''),
+        ];
     }
     $repl = [];
     foreach (($d['cabinFilters'] ?? []) as $c) {
@@ -231,7 +239,8 @@ function goodfilProductFlat(string $query): ?array {
         'weight'         => (string) ($d['weight'] ?? ''),
         'weightNetto'    => (string) ($d['weightNetto'] ?? ''),
         'standard'       => implode(', ', array_filter($repl)),
-        'dimensionsText' => implode('; ', $dims),
+        'dimensionsText' => implode('; ', array_filter($dimsText)),
+        'dims'           => $dims,
         'description'    => $info['description'],
     ];
 }
