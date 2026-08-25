@@ -161,6 +161,7 @@
     var tableMon = document.getElementById('kpTableMonitoring');
     var tableParse = document.getElementById('kpTable');
     var empty = document.getElementById('kpEmpty');
+    var manualInput = document.getElementById('kpManualInput');
     var modeLabel = document.getElementById('kpiModeLabel');
     var modeIcon = document.getElementById('kpiModeIcon');
     var grid = document.querySelector('.kp-grid');
@@ -215,6 +216,7 @@
         enableButtons(false);
       }
     }
+    if (manualInput) manualInput.hidden = !(mode === MODE_PARSING && empty && !empty.hidden);
   }
 
   function toggleMode() {
@@ -628,15 +630,67 @@
     var el = document.getElementById('kpOcrPreview');
     if (!el) return;
     var lines = [];
-    lines.push('\u0424\u0430\u0439\u043b: ' + (state.file ? state.file.name : '\u2014'));
-    lines.push('\u041b\u0438\u0441\u0442\u043e\u0432: ' + (state.workbook ? state.workbook.SheetNames.length : 0));
-    lines.push('\u0421\u0442\u0440\u043e\u043a: ' + state.rows.length);
-    if (state.mode === MODE_MONITORING) {
-      lines.push('\u041f\u043e\u0437\u0438\u0446\u0438\u0439: ' + state.monitoringData.length);
-    } else {
-      lines.push('\u0410\u0440\u0442\u0438\u043a\u0443\u043b\u043e\u0432: ' + state.articles.length);
+
+    lines.push('=== ИМПОРТ EXCEL ===');
+    lines.push('Файл: ' + (state.file ? state.file.name : '—'));
+    if (state.workbook) {
+      lines.push('Листов: ' + state.workbook.SheetNames.length + ' (' + state.workbook.SheetNames.join(', ') + ')');
     }
+    lines.push('Строк в файле: ' + state.rows.length);
+
+    if (state.mode === MODE_MONITORING) {
+      lines.push('');
+      lines.push('=== МОНИТОРИНГ ЦЕН ===');
+      lines.push('Позиций: ' + state.monitoringData.length);
+    } else {
+      lines.push('');
+      lines.push('=== ПАРСИНГ ===');
+      lines.push('Парсер: ' + (state.activeSite || '—').toUpperCase());
+      lines.push('Бренд парсера: ' + (BRAND_MAP[state.activeSite] || '—'));
+
+      if (state.headers && state.headers.length > 0) {
+        lines.push('');
+        lines.push('Заголовки: ' + state.headers.join(' | '));
+      }
+
+      var artCol = state.detectedArticleCol;
+      var brandCol = state.detectedBrandCol;
+      lines.push('Столбец артикула: ' + (artCol >= 0 ? 'столбец ' + (artCol + 1) + ' (' + (state.headers[artCol] || '—') + ')' : 'не найден'));
+      lines.push('Столбец бренда: ' + (brandCol >= 0 ? 'столбец ' + (brandCol + 1) + ' (' + (state.headers[brandCol] || '—') + ')' : 'не найден'));
+
+      if (state.articles.length > 0) {
+        lines.push('');
+        lines.push('Артикулов к парсингу: ' + state.articles.length);
+        lines.push('---');
+        state.articles.forEach(function (a, i) {
+          lines.push('  ' + (i + 1) + '. ' + a);
+        });
+      }
+
+      var allBrands = getUniqueBrands();
+      if (allBrands.length > 0) {
+        lines.push('');
+        lines.push('Бренды в файле: ' + allBrands.length);
+        allBrands.forEach(function (b) {
+          var site = BRAND_TO_SITE[b] || '?';
+          var cnt = extractArticlesForBrand(b).length;
+          lines.push('  • ' + b + ' (' + site + ') — ' + cnt + ' арт.');
+        });
+      }
+    }
+
+    if (state.parseResults && state.parseResults.length > 0) {
+      lines.push('');
+      lines.push('=== РЕЗУЛЬТАТЫ ПАРСИНГА ===');
+      lines.push('Найдено аналогов: ' + state.parseResults.length);
+      lines.push('---');
+      state.parseResults.forEach(function (r, i) {
+        lines.push('  ' + (i + 1) + '. ' + (r.article || '—') + ' / ' + (r.brand || '—') + '  →  ' + (r.oem_article || '—') + ' / ' + (r.oem_brand || ''));
+      });
+    }
+
     el.textContent = lines.join('\n');
+    el.scrollTop = el.scrollHeight;
   }
 
   /* === File processing === */
@@ -872,9 +926,11 @@
       state.parseResults = allResults;
       enableButtons(true);
       showParseResults(allResults);
+      renderPreview();
       log('\u041f\u0430\u0440\u0441\u0438\u043d\u0433 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d. \u0418\u0442\u043e\u0433\u043e: ' + totalFound + ' \u0438\u0437 ' + totalArticles, 'success');
     } else {
       log('\u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e.', 'error');
+      renderPreview();
     }
   }
 
@@ -913,6 +969,7 @@
               state.parseResults = resp.results;
               enableButtons(true);
               showParseResults(resp.results);
+              renderPreview();
             }
           } else {
             setStage('parse', 'error');
@@ -1144,6 +1201,10 @@
     if (tbMon) tbMon.innerHTML = '';
     if (tbParse) tbParse.innerHTML = '';
     if (empty) empty.hidden = false;
+    var manualInput = document.getElementById('kpManualInput');
+    var manualArticles = document.getElementById('kpManualArticles');
+    if (manualInput) manualInput.hidden = false;
+    if (manualArticles) manualArticles.value = '';
     if (meta) { meta.hidden = true; meta.textContent = ''; }
     if (ocr) ocr.textContent = '\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 Excel-\u0444\u0430\u0439\u043b \u0434\u043b\u044f \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u044f \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u043c\u043e\u0433\u043e.';
     if (logEl) logEl.innerHTML = '';
@@ -1780,6 +1841,13 @@
     if (state.mode !== MODE_PARSING) setMode(MODE_PARSING);
     setActiveSite(site);
     articles = (articles && articles.length) ? articles : state.articles;
+    if (!articles.length && state.rows.length === 0) {
+      var el = document.getElementById('kpManualArticles');
+      if (el && el.value.trim()) {
+        articles = el.value.split(/[\n,]+/).map(function(s){ return s.trim(); }).filter(function(s){ return s.length >= 2; });
+        var seen = {}; articles = articles.filter(function(a){ var k=a.toUpperCase(); if(seen[k])return false; seen[k]=true; return true; });
+      }
+    }
     state.parsing = true;
     enableButtons(false);
     setStage('upload', 'done');

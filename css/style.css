@@ -103,7 +103,7 @@ body{
 .kp-kpi--warn .kp-kpi-val{color:var(--md-warning)}
 .kp-kpi.is-good .kp-kpi-val{color:var(--md-success)}
 .kp-kpi--parser{position:relative;cursor:pointer}
-.kp-kpi-icon{width:36px;height:36px;object-fit:contain;border-radius:4px;flex-shrink:0}
+.kp-kpi-icon{height:50px;width:auto;max-width:80px;object-fit:contain;border-radius:4px;flex-shrink:0}
 .kp-kpi--parser.is-active .kp-kpi-icon{filter:drop-shadow(0 0 2px rgba(26,115,232,.5))}
 .kp-kpi--parser.is-active{
   border-color:var(--md-primary);
@@ -302,6 +302,16 @@ body{
   color:var(--md-on-surface-variant);
   font-size:14px;
 }
+.kp-manual-input{padding:0 20px 16px}
+.kp-manual-input label{display:block;font-size:13px;color:var(--md-on-surface-variant);margin-bottom:6px}
+.kp-manual-input textarea{
+  width:100%;box-sizing:border-box;
+  font-family:monospace;font-size:13px;
+  border:1px solid var(--md-outline);border-radius:var(--md-radius);
+  padding:8px;resize:vertical;
+  background:var(--md-surface);color:var(--md-on-surface);
+}
+.kp-manual-input textarea:focus{outline:none;border-color:var(--md-primary);box-shadow:0 0 0 1px var(--md-primary)}
 .kp-table{
   width:100%;
   border-collapse:collapse;

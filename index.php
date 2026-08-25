@@ -57,22 +57,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       <span class="kp-kpi-lbl" id="kpiModeLabel">Мониторинг цен</span>
     </div>
     <div class="kp-kpi kp-kpi--parser is-active" data-site="hola" id="kpiParserHola" title="HOLA">
-      <img class="kp-kpi-icon" src="https://www.hola-auto.ru/resource/static/images/svg/logo.svg" alt="HOLA" onerror="this.style.display='none'">
+      <img class="kp-kpi-icon" src="img/ico_hola.png" alt="HOLA">
     </div>
     <div class="kp-kpi kp-kpi--parser" data-site="ween" id="kpiParserWeen" title="WEEN">
-      <img class="kp-kpi-icon" src="https://ween.ru/img/misc/logo-ween2.png" alt="WEEN" onerror="this.style.display='none'">
+      <img class="kp-kpi-icon" src="img/ico_ween.png" alt="WEEN">
     </div>
     <div class="kp-kpi kp-kpi--parser" data-site="goodwill" id="kpiParserGoodwill" title="GoodWill">
-      <img class="kp-kpi-icon" src="/img/logo-goodwill.svg" alt="GoodWill" onerror="this.style.display='none'">
+      <img class="kp-kpi-icon" src="img/ico_goodwill.png" alt="GoodWill">
     </div>
     <div class="kp-kpi kp-kpi--parser" data-site="lynx" id="kpiParserLynx" title="LynxAuto">
-      <img class="kp-kpi-icon" src="https://ecatalogue.lynxauto.jp/files/logo.svg" alt="LynxAuto" onerror="this.style.display='none'">
+      <img class="kp-kpi-icon" src="img/ico_lynx.png" alt="LynxAuto">
     </div>
     <div class="kp-kpi kp-kpi--parser" data-site="afilter" id="kpiParserAfilter" title="Костромской фильтр">
-      <img class="kp-kpi-icon" src="https://afilter.ru/upload/icms/images/parameters/image_36.svg" alt="Костр.фильтр" onerror="this.style.display='none'">
+      <img class="kp-kpi-icon" src="img/ico_kfilter.png" alt="Костр.фильтр">
     </div>
     <div class="kp-kpi kp-kpi--parser" data-site="dzaf" id="kpiParserDzaf" title="ДЗАФ">
-      <img class="kp-kpi-icon" src="https://dzaf.ru/favicon-32x32.png" alt="ДЗАФ" onerror="this.style.display='none'">
+      <img class="kp-kpi-icon" src="img/ico_dzaf.png" alt="ДЗАФ">
     </div>
   </section>
 
@@ -111,6 +111,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       </div>
       <div class="kp-table-wrap" id="kpTableWrap">
         <p class="kp-empty" id="kpEmpty">Загрузите Excel &#8212; таблица заполнится после разбора.</p>
+        <div class="kp-manual-input" id="kpManualInput" hidden>
+          <label for="kpManualArticles">Артикулы вручную (через запятую или с новой строки):</label>
+          <textarea id="kpManualArticles" rows="3" placeholder="DFT1823, DFS7403&#10;или по одному на строку"></textarea>
+        </div>
 
         <!-- Режим: Мониторинг цен -->
         <table class="kp-table kp-table--monitoring" id="kpTableMonitoring" hidden>
