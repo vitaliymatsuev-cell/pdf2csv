@@ -23,6 +23,12 @@ define('SITES', json_encode([
         'url_pattern' => '',
         'brand' => 'GoodWill',
         'parser_class' => 'GoodwillParser'
+    ],
+    'lynx' => [
+        'name' => 'LynxAuto (ecatalogue)',
+        'url_pattern' => 'https://ecatalogue.lynxauto.jp/%s.html',
+        'brand' => 'LynxAuto',
+        'parser_class' => 'LynxParser'
     ]
 ]));
 

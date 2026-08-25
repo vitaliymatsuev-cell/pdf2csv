@@ -421,6 +421,96 @@ switch ($action) {
             'rows'   => $rows,
         ]);
 
+    case 'lynx_analogs':
+        require_once __DIR__ . '/class.parser.php';
+
+        $raw      = $_POST['articles'] ?? '';
+        $articles = array_values(array_filter(array_map('trim', explode("\n", $raw))));
+        if (empty($articles)) {
+            sendJson(['ok' => false, 'error' => 'Нет артикулов для запроса']);
+        }
+
+        $parser = createParser('lynx');
+        if (!$parser) {
+            sendJson(['ok' => false, 'error' => 'Парсер LynxAuto не создан']);
+        }
+
+        $results = [];
+        $errors  = 0;
+        $total   = count($articles);
+        $batch   = new BatchParser('lynx');
+        foreach ($articles as $idx => $article) {
+            $urlPattern = $parser->getUrlPattern();
+            $url  = sprintf($urlPattern, rawurlencode(trim($article)));
+            $html = $batch->fetchPagePublic($url);
+            if ($html) {
+                $data = $parser->parsePage($html, $article);
+                if (!empty($data)) {
+                    $results = array_merge($results, $data);
+                } else {
+                    $errors++;
+                }
+            } else {
+                $errors++;
+            }
+            if ($idx < $total - 1) {
+                usleep(random_int(3000000, 10000000));
+            }
+        }
+        sendJson([
+            'ok'     => true,
+            'total'  => $total,
+            'found'  => count($results),
+            'errors' => $errors,
+            'results'=> $results,
+        ]);
+
+    case 'lynx_card':
+    case 'lynx_applicability':
+        require_once __DIR__ . '/parsers/site_products.php';
+
+        $raw      = $_POST['articles'] ?? '';
+        $articles = array_values(array_filter(array_map('trim', explode("\n", $raw))));
+        if (empty($articles)) {
+            sendJson(['ok' => false, 'error' => 'Нет артикулов для запроса']);
+        }
+
+        $rows   = [];
+        $errors = 0;
+        $total  = count($articles);
+        $isCard = ($action === 'lynx_card');
+        foreach ($articles as $idx => $article) {
+            if ($isCard) {
+                $flat = lynxProductFlat($article);
+                if (!empty($flat)) {
+                    $flat['article'] = $article;
+                    $rows[]          = $flat;
+                } else {
+                    $errors++;
+                }
+            } else {
+                $app = lynxProductApplicability($article);
+                if (!empty($app)) {
+                    foreach ($app as $a) {
+                        $a['article'] = $article;
+                        $rows[]       = $a;
+                    }
+                } else {
+                    $errors++;
+                }
+            }
+            if ($idx < $total - 1) {
+                usleep(random_int(3000000, 10000000));
+            }
+        }
+        sendJson([
+            'ok'     => true,
+            'total'  => $total,
+            'count'  => count($rows),
+            'errors' => $errors,
+            'rows'   => $rows,
+        ]);
+
     default:
         sendJson(['ok' => false, 'error' => 'Неизвестное действие: ' . $action]);
 }

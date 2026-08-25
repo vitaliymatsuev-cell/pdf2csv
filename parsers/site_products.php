@@ -11,6 +11,7 @@
 const SP_CACHE_TTL = 1800;
 const SP_HOLA_BASE = 'https://www.hola-auto.ru';
 const SP_WEEN_BASE = 'https://ween.ru';
+const SP_LYNX_BASE = 'https://ecatalogue.lynxauto.jp';
 
 /* ── HTTP / кэш ─────────────────────────────────────────────── */
 
@@ -477,4 +478,250 @@ function weenProductApplicability(string $article): array {
         '/<div class="accordion__group-header([^"]*)"[^>]*>\s*<span[^>]*>([\s\S]*?)\s*<\/span>/u',
         false
     );
+}
+
+/* ── LynxAuto ───────────────────────────────────────────────── */
+
+function lynxResolveUrl(string $article): ?string {
+    $slug = rawurlencode(trim($article));
+    $url  = SP_LYNX_BASE . '/' . $slug . '.html';
+    $resp = sp_httpGet($url);
+    if ($resp['code'] === 200 && $resp['body'] !== null && $resp['body'] !== '') {
+        file_put_contents(
+            sp_cacheDir() . '/' . md5($url) . '.html',
+            $resp['body']
+        );
+        return $url;
+    }
+    return null;
+}
+
+function lynxExtractProductId(string $html): ?string {
+    if (preg_match('/<input[^>]+name="product_id"[^>]+value="(\d+)"/i', $html, $m)) {
+        return $m[1];
+    }
+    return null;
+}
+
+function lynxExtractMarks(string $html): array {
+    $marks = [];
+    if (preg_match_all('/data-link="([^"]*getApplicability[^"]*mark=([A-Z]+)[^"]*)"/i', $html, $m, PREG_SET_ORDER)) {
+        foreach ($m as $x) {
+            $marks[$x[2]] = $x[1];
+        }
+    }
+    return $marks;
+}
+
+function lynxParseChars(string $html): array {
+    $out = [];
+    if (preg_match_all('/<tr[^>]*class="[^"]*odd[^"]*"[^>]*>\s*<td[^>]*class="title"[^>]*>\s*<b>([^<]+)<\/b>\s*<\/td>\s*<td[^>]*class="value"[^>]*>\s*([\s\S]*?)\s*<\/td>/iu', $html, $m, PREG_SET_ORDER)) {
+        foreach ($m as $x) {
+            $k = sp_clean($x[1]);
+            $v = sp_clean($x[2]);
+            if ($k !== '' && !isset($out[$k])) {
+                $out[$k] = $v;
+            }
+        }
+    }
+    return $out;
+}
+
+function lynxParseTable(array $htmlParts): array {
+    $rows = [];
+    foreach ($htmlParts as $block) {
+        if (preg_match_all('/<tr[^>]*>\s*<td[^>]*>([^<]+)<\/td>\s*<td[^>]*>([^<]+)<\/td>/i', $block, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                $brand = trim($x[1]);
+                $article = trim($x[2]);
+                if ($brand !== '' && $article !== '') {
+                    $rows[] = ['brand' => $brand, 'article' => $article];
+                }
+            }
+        }
+    }
+    return $rows;
+}
+
+function lynxProductFlat(string $article): ?array {
+    $url = lynxResolveUrl($article);
+    if ($url === null) {
+        return null;
+    }
+    $html = sp_fetchCached($url);
+    if ($html === null) {
+        return null;
+    }
+
+    $name = '';
+    if (preg_match('/<div[^>]*class="pcard-name"[^>]*>\s*<h1>([\s\S]*?)<\/h1>/iu', $html, $m)) {
+        $name = sp_clean($m[1]);
+    }
+
+    $model = '';
+    if (preg_match('/<div[^>]*class="pcard-model"[^>]*>([\s\S]*?)<\/div>/iu', $html, $m)) {
+        $model = sp_clean($m[1]);
+    }
+
+    $dims = [];
+    foreach (lynxParseChars($html) as $k => $v) {
+        $dims[] = ['typeId' => null, 'type' => $k, 'value' => $v];
+    }
+
+    // OEM-номера
+    $oemNumbers = [];
+    $oenoBlock = lynxExtractBlock($html, 'pcard-oeno-bottom');
+    if ($oenoBlock !== '') {
+        if (preg_match_all('/<tr[^>]*>\s*<td[^>]*>([^<]+)<\/td>\s*<td[^>]*>([^<]+)<\/td>/i', $oenoBlock, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                $b = trim($x[1]);
+                $a = trim($x[2]);
+                if ($b !== '' && $a !== '') {
+                    $oemNumbers[] = ['brand' => $b, 'article' => $a];
+                }
+            }
+        }
+    }
+
+    // Аналоги
+    $analogNumbers = [];
+    $analogBlock = lynxExtractBlock($html, 'pcard-analog-bottom');
+    if ($analogBlock !== '') {
+        if (preg_match_all('/<tr[^>]*>\s*<td[^>]*>([^<]+)<\/td>\s*<td[^>]*>([^<]+)<\/td>/i', $analogBlock, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                $b = trim($x[1]);
+                $a = trim($x[2]);
+                if ($b !== '' && $a !== '') {
+                    $analogNumbers[] = ['brand' => $b, 'article' => $a];
+                }
+            }
+        }
+    }
+
+    return [
+        'article'        => $model !== '' ? $model : mb_strtoupper($article),
+        'name'           => $name,
+        'brand'          => 'LynxAuto',
+        'category'       => '',
+        'state'          => '',
+        'barCode'        => '',
+        'packageCount'   => '',
+        'volume'         => '',
+        'weight'         => '',
+        'weightNetto'    => '',
+        'standard'       => '',
+        'dimensionsText' => '',
+        'dims'           => $dims,
+        'oemNumbers'     => $oemNumbers,
+        'analogNumbers'  => $analogNumbers,
+        'description'    => '',
+    ];
+}
+
+function lynxExtractBlock(string $html, string $class): string {
+    $pattern = '/<table[^>]*class="[^"]*' . preg_quote($class, '/') . '[^"]*"[^>]*>/i';
+    if (!preg_match($pattern, $html, $m, PREG_OFFSET_CAPTURE)) return '';
+    $start = $m[0][1];
+    $end = strpos($html, '</table>', $start);
+    if ($end === false) return '';
+    return substr($html, $start, $end - $start + 8);
+}
+
+function lynxProductApplicability(string $article): array {
+    $url = lynxResolveUrl($article);
+    if ($url === null) {
+        return [];
+    }
+    $html = sp_fetchCached($url);
+    if ($html === null) {
+        return [];
+    }
+
+    $productId = lynxExtractProductId($html);
+    $marks     = lynxExtractMarks($html);
+    if ($productId === null || empty($marks)) {
+        return [];
+    }
+
+    $rows = [];
+    foreach ($marks as $mark => $link) {
+        $ajaxUrl = $link;
+        if (strpos($ajaxUrl, 'http') !== 0) {
+            $ajaxUrl = SP_LYNX_BASE . '/' . ltrim($ajaxUrl, '/');
+        }
+        $resp = sp_httpGet($ajaxUrl);
+        if ($resp['code'] !== 200 || $resp['body'] === null || $resp['body'] === '') {
+            continue;
+        }
+        $appHtml = $resp['body'];
+
+        // Таблица dialog-applicability-bottom: Model range / Engine / kW(h.p.) / Model year / Information
+        if (preg_match_all('/<tr[^>]*>\s*<td[^>]*class="la_model"[^>]*>[\s\S]*?<b>([^<]*)<\/b>[\s\S]*?<\/td>\s*<td[^>]*class="la_engine"[^>]*>[\s\S]*?>([^<]*)<[\s\S]*?<\/td>\s*<td[^>]*class="la_power_engine"[^>]*>[\s\S]*?>([^<]*)<[\s\S]*?<\/td>\s*<td[^>]*class="la_model_year"[^>]*>[\s\S]*?>([^<]*)<[\s\S]*?<\/td>\s*<td[^>]*class="la_lp_comments"[^>]*>[\s\S]*?>([^<]*)<[\s\S]*?<\/td>/iu', $appHtml, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                $carModel     = sp_clean($x[1]);
+                $engine       = sp_clean($x[2]);
+                $powerRaw     = sp_clean($x[3]);
+                $periodRaw    = sp_clean($x[4]);
+                $info         = sp_clean($x[5]);
+
+                // powerRaw: "130 (177)" → hp=177, kw=130
+                $hp = '';
+                $kw = '';
+                if (preg_match('/(\d+)\s*\((\d+)\)/', $powerRaw, $pm)) {
+                    $kw = $pm[1];
+                    $hp = $pm[2];
+                } elseif (preg_match('/(\d+)/', $powerRaw, $pm)) {
+                    $hp = $pm[1];
+                }
+
+                // periodRaw: "11/11-05/16" → startDate=11/2011, endDate=05/2016
+                [$sd, $ed] = lynxPeriod($periodRaw);
+
+                $rows[] = [
+                    'article'         => $article,
+                    'carMark'         => $mark,
+                    'carModel'        => $carModel,
+                    'carModification' => $engine,
+                    'engine'          => $engine,
+                    'hp'              => $hp,
+                    'kw'              => $kw,
+                    'startDate'       => $sd,
+                    'endDate'         => $ed,
+                    'info'            => $info,
+                ];
+            }
+        }
+        usleep(300000); // 300ms между запросами по маркам
+    }
+    return $rows;
+}
+
+function lynxPeriod(string $raw): array {
+    $raw = str_replace(["\xE2\x80\x94", "\xE2\x80\x93"], '-', $raw);
+    $parts = explode('-', $raw);
+    if (count($parts) < 2) {
+        return [$raw !== '' ? $raw : '', ''];
+    }
+    $start = trim($parts[0]);
+    $end   = trim($parts[1]);
+    // "11/11" → "11/2011", "05/16" → "05/2016"
+    $start = lynxNormalizeMonthYear($start);
+    $end   = lynxNormalizeMonthYear($end);
+    return [$start, $end];
+}
+
+function lynxNormalizeMonthYear(string $raw): string {
+    $raw = trim($raw);
+    if ($raw === '' || $raw === '->' || stripos($raw, 'н.в') !== false) {
+        return $raw === '' ? '' : 'н.в.';
+    }
+    if (preg_match('/^(\d{1,2})\/(\d{2,4})$/', $raw, $m)) {
+        $month = $m[1];
+        $year  = $m[2];
+        if (strlen($year) === 2) {
+            $year = ((int)$year > 50 ? '19' : '20') . $year;
+        }
+        return $month . '/' . $year;
+    }
+    return $raw;
 }

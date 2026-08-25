@@ -60,11 +60,12 @@
     parsing: false
   };
 
-  var GW_SITES = ['goodwill', 'hola', 'ween'];
+  var GW_SITES = ['goodwill', 'hola', 'ween', 'lynx'];
   var GW_TASKS = {
     goodwill: ['analogs', 'card', 'applicability'],
     hola:     ['card', 'applicability'],
-    ween:     ['card', 'applicability']
+    ween:     ['card', 'applicability'],
+    lynx:     ['analogs', 'card', 'applicability']
   };
   var GW_LABELS = { analogs: 'Аналоги', card: 'Карточка товара', applicability: 'Применяемость' };
 
@@ -318,7 +319,7 @@
 
   /* === Article extraction === */
 
-  var BRAND_MAP = { hola: 'HOLA', ween: 'WEEN', goodwill: 'GOODWILL' };
+  var BRAND_MAP = { hola: 'HOLA', ween: 'WEEN', goodwill: 'GOODWILL', lynx: 'LYNXAUTO' };
 
   function extractArticles() {
     var articles = [];
@@ -1838,11 +1839,13 @@
     if (!menu) return;
 
     var analogsItem = menu.querySelector('[data-gw="analogs"]');
+    var BTN_IDS = { goodwill: 'kpiParserGoodwill', hola: 'kpiParserHola', ween: 'kpiParserWeen', lynx: 'kpiParserLynx' };
+    var HAS_ANALOGS = { goodwill: true, lynx: true };
 
     function openMenu(e, site) {
       e.preventDefault();
       setActiveSite(site);
-      if (analogsItem) analogsItem.hidden = (site !== 'goodwill');
+      if (analogsItem) analogsItem.hidden = !HAS_ANALOGS[site];
       menu.style.left = e.clientX + 'px';
       menu.style.top = e.clientY + 'px';
       menu.hidden = false;
@@ -1850,8 +1853,7 @@
     }
 
     GW_SITES.forEach(function (site) {
-      var btnId = site === 'goodwill' ? 'kpiParserGoodwill' : (site === 'hola' ? 'kpiParserHola' : 'kpiParserWeen');
-      var btn = document.getElementById(btnId);
+      var btn = document.getElementById(BTN_IDS[site]);
       if (btn) {
         btn.addEventListener('contextmenu', function (e) { openMenu(e, site); });
       }
@@ -1862,16 +1864,14 @@
         var type = item.getAttribute('data-gw');
         menu.hidden = true;
         state.gwTask = type;
-        log((state.activeSite === 'goodwill' ? 'GoodWill' : state.activeSite.toUpperCase()) +
-          ': выбран режим «' + (GW_LABELS[type] || type) + '». Нажмите «Запустить парсинг» для запуска.', 'success');
+        var siteLabel = state.activeSite === 'goodwill' ? 'GoodWill' : state.activeSite.toUpperCase();
+        log(siteLabel + ': выбран режим «' + (GW_LABELS[type] || type) + '». Нажмите «Запустить парсинг» для запуска.', 'success');
       });
     });
 
     document.addEventListener('click', function (e) {
       if (menu.hidden) return;
-      var btns = GW_SITES.map(function (s) {
-        return document.getElementById(s === 'goodwill' ? 'kpiParserGoodwill' : (s === 'hola' ? 'kpiParserHola' : 'kpiParserWeen'));
-      });
+      var btns = GW_SITES.map(function (s) { return document.getElementById(BTN_IDS[s]); });
       var clickedBtn = btns.some(function (b) { return b && b.contains(e.target); });
       if (!menu.contains(e.target) && !clickedBtn) menu.hidden = true;
     });

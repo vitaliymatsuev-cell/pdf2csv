@@ -68,6 +68,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       <span class="kp-kpi-val" id="kpiParserGoodwillIcon">&#128269;</span>
       <span class="kp-kpi-lbl">Парсер GoodWill</span>
     </div>
+    <div class="kp-kpi kp-kpi--parser" data-site="lynx" id="kpiParserLynx" title="Выбрать парсер LynxAuto">
+      <span class="kp-kpi-val" id="kpiParserLynxIcon">&#128269;</span>
+      <span class="kp-kpi-lbl">Парсер LynxAuto</span>
+    </div>
     <div class="kp-kpi" data-kpi="lines">
       <span class="kp-kpi-val" id="kpiLines">&#8212;</span>
       <span class="kp-kpi-lbl">Артикулов</span>
