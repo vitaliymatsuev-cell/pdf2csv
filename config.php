@@ -29,6 +29,12 @@ define('SITES', json_encode([
         'url_pattern' => 'https://ecatalogue.lynxauto.jp/%s.html',
         'brand' => 'LynxAuto',
         'parser_class' => 'LynxParser'
+    ],
+    'afilter' => [
+        'name' => 'Костромской фильтр (afilter.ru)',
+        'url_pattern' => '',
+        'brand' => 'Костромской фильтр',
+        'parser_class' => ''
     ]
 ]));
 

@@ -60,12 +60,13 @@
     parsing: false
   };
 
-  var GW_SITES = ['goodwill', 'hola', 'ween', 'lynx'];
+  var GW_SITES = ['goodwill', 'hola', 'ween', 'lynx', 'afilter'];
   var GW_TASKS = {
     goodwill: ['analogs', 'card', 'applicability'],
     hola:     ['card', 'applicability'],
     ween:     ['card', 'applicability'],
-    lynx:     ['analogs', 'card', 'applicability']
+    lynx:     ['analogs', 'card', 'applicability'],
+    afilter:  ['analogs', 'card']
   };
   var GW_LABELS = { analogs: 'Аналоги', card: 'Карточка товара', applicability: 'Применяемость' };
 
@@ -319,7 +320,7 @@
 
   /* === Article extraction === */
 
-  var BRAND_MAP = { hola: 'HOLA', ween: 'WEEN', goodwill: 'GOODWILL', lynx: 'LYNXAUTO' };
+  var BRAND_MAP = { hola: 'HOLA', ween: 'WEEN', goodwill: 'GOODWILL', lynx: 'LYNXAUTO', afilter: 'КОСТРОМСКОЙ ФИЛЬТР' };
 
   function extractArticles() {
     var articles = [];
@@ -1839,13 +1840,16 @@
     if (!menu) return;
 
     var analogsItem = menu.querySelector('[data-gw="analogs"]');
-    var BTN_IDS = { goodwill: 'kpiParserGoodwill', hola: 'kpiParserHola', ween: 'kpiParserWeen', lynx: 'kpiParserLynx' };
-    var HAS_ANALOGS = { goodwill: true, lynx: true };
+    var applicabilityItem = menu.querySelector('[data-gw="applicability"]');
+    var BTN_IDS = { goodwill: 'kpiParserGoodwill', hola: 'kpiParserHola', ween: 'kpiParserWeen', lynx: 'kpiParserLynx', afilter: 'kpiParserAfilter' };
+    var HAS_ANALOGS = { goodwill: true, lynx: true, afilter: true };
+    var HAS_APPLICABILITY = { goodwill: true, hola: true, ween: true, lynx: true, afilter: false };
 
     function openMenu(e, site) {
       e.preventDefault();
       setActiveSite(site);
       if (analogsItem) analogsItem.hidden = !HAS_ANALOGS[site];
+      if (applicabilityItem) applicabilityItem.hidden = !HAS_APPLICABILITY[site];
       menu.style.left = e.clientX + 'px';
       menu.style.top = e.clientY + 'px';
       menu.hidden = false;

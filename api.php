@@ -511,6 +511,62 @@ switch ($action) {
             'rows'   => $rows,
         ]);
 
+    case 'afilter_analogs':
+    case 'afilter_card':
+        require_once __DIR__ . '/parsers/site_products.php';
+
+        $raw      = $_POST['articles'] ?? '';
+        $articles = array_values(array_filter(array_map('trim', explode("\n", $raw))));
+        if (empty($articles)) {
+            sendJson(['ok' => false, 'error' => 'Нет артикулов для запроса']);
+        }
+
+        $rows   = [];
+        $errors = 0;
+        $total  = count($articles);
+        $isCard = ($action === 'afilter_card');
+        foreach ($articles as $idx => $article) {
+            if ($isCard) {
+                $flat = afilterProductFlat($article);
+                if (!empty($flat)) {
+                    $flat['article'] = $article;
+                    $rows[]          = $flat;
+                } else {
+                    $errors++;
+                }
+            } else {
+                $anogs = afilterProductAnalogs($article);
+                if (!empty($anogs)) {
+                    foreach ($anogs as $a) {
+                        $rows[] = $a;
+                    }
+                } else {
+                    $errors++;
+                }
+            }
+            if ($idx < $total - 1) {
+                usleep(random_int(3000000, 10000000));
+            }
+        }
+
+        if ($isCard) {
+            sendJson([
+                'ok'       => true,
+                'total'    => $total,
+                'found'    => count($rows),
+                'errors'   => $errors,
+                'products' => $rows,
+            ]);
+        } else {
+            sendJson([
+                'ok'     => true,
+                'total'  => $total,
+                'found'  => count($rows),
+                'errors' => $errors,
+                'results'=> $rows,
+            ]);
+        }
+
     default:
         sendJson(['ok' => false, 'error' => 'Неизвестное действие: ' . $action]);
 }

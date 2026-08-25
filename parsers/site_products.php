@@ -725,3 +725,201 @@ function lynxNormalizeMonthYear(string $raw): string {
     }
     return $raw;
 }
+
+/* ── Костромской фильтр (afilter.ru) ─────────────────────────── */
+
+const SP_AFILTER_BASE = 'https://afilter.ru';
+
+/** Артикул -> URL карточки. Поиск через /poisk?Search[search]=... */
+function afilterResolveUrl(string $article): ?string {
+    static $map = null;
+    $mapFile = sp_cacheDir() . '/afilter_urls.json';
+    if ($map === null) {
+        $raw = is_file($mapFile) ? @file_get_contents($mapFile) : null;
+        $map = json_decode((string) $raw, true);
+        if (!is_array($map)) {
+            $map = [];
+        }
+    }
+    $a = mb_strtoupper(trim($article));
+    if (isset($map[$a])) {
+        return $map[$a];
+    }
+
+    $searchUrl = SP_AFILTER_BASE . '/poisk?' . http_build_query(['Search' => ['search' => $article]]);
+    $html = sp_fetchCached($searchUrl);
+    if ($html === null) {
+        return null;
+    }
+
+    $slug = preg_replace('/[^a-z0-9]/i', '', mb_strtolower($article));
+
+    if (preg_match_all('/<a[^>]+href="(\/catalog\/[^"]+)"[^>]*>/i', $html, $m, PREG_SET_ORDER)) {
+        foreach ($m as $x) {
+            $href     = $x[1];
+            $hrefSlug = preg_replace('/[^a-z0-9]/i', '', mb_strtolower($href));
+            if ($slug !== '' && strpos($hrefSlug, $slug) !== false) {
+                $url = SP_AFILTER_BASE . $href;
+                $map[$a] = $url;
+                @file_put_contents($mapFile, json_encode($map, JSON_UNESCAPED_SLASHES));
+                return $url;
+            }
+        }
+    }
+    return null;
+}
+
+/** Парсинг всех prod__params-row на странице товара. */
+function afilterParseParams(string $html): array {
+    $params = [];
+    if (preg_match_all(
+        '/<div[^>]*class="prod__params-row"[^>]*>\s*<div[^>]*class="prod__params-item"[^>]*>\s*([\s\S]*?)\s*<\/div>\s*<div[^>]*class="prod__params-item"[^>]*>\s*([\s\S]*?)\s*<\/div>/iu',
+        $html, $m, PREG_SET_ORDER
+    )) {
+        foreach ($m as $x) {
+            $key = sp_clean($x[1]);
+            $val = sp_clean($x[2]);
+            if ($key !== '' && !isset($params[$key])) {
+                $params[$key] = $val;
+            }
+        }
+    }
+    return $params;
+}
+
+/** Размеры из блока prod__params_bg */
+function afilterParseDims(string $html): array {
+    $dims = [];
+    $pos  = strpos($html, 'prod__params_bg');
+    if ($pos === false) {
+        return [];
+    }
+    $seg = substr($html, $pos);
+    $end = strpos($seg, '</section>');
+    if ($end !== false) {
+        $seg = substr($seg, 0, $end);
+    }
+
+    if (preg_match_all(
+        '/<div[^>]*class="prod__params-row"[^>]*>\s*<div[^>]*class="prod__params-item"[^>]*>\s*([\s\S]*?)\s*<\/div>\s*<div[^>]*class="prod__params-item"[^>]*>\s*([\s\S]*?)\s*<\/div>/iu',
+        $seg, $m, PREG_SET_ORDER
+    )) {
+        foreach ($m as $x) {
+            $key = sp_clean($x[1]);
+            $val = sp_clean($x[2]);
+            if ($key !== '' && $val !== '') {
+                $dims[] = ['typeId' => null, 'type' => $key, 'value' => $val];
+            }
+        }
+    }
+    return $dims;
+}
+
+/** Ссылки на документы (PDF) — <a class="doc" href="..."> */
+function afilterParseDocs(string $html): array {
+    $docs = [];
+    if (preg_match_all('/<a[^>]+class="doc"[^>]+href="([^"]+)"[^>]*>/i', $html, $m)) {
+        foreach ($m[1] as $href) {
+            $href = trim($href);
+            if ($href === '' || $href === '#') {
+                continue;
+            }
+            if ($href[0] === '/') {
+                $href = SP_AFILTER_BASE . $href;
+            }
+            $docs[] = $href;
+        }
+    }
+    return $docs;
+}
+
+function afilterProductFlat(string $article): ?array {
+    $url = afilterResolveUrl($article);
+    if ($url === null) {
+        return null;
+    }
+    $html = sp_fetchCached($url);
+    if ($html === null) {
+        return null;
+    }
+
+    $name = '';
+    if (preg_match('/<h1[^>]*>([\s\S]*?)<\/h1>/u', $html, $m)) {
+        $name = sp_clean($m[1]);
+    }
+
+    $params = afilterParseParams($html);
+    $dims   = afilterParseDims($html);
+    $docs   = afilterParseDocs($html);
+
+    $description = '';
+    if (preg_match('/<div[^>]*class="prose"[^>]*>([\s\S]*?)<\/div>/u', $html, $m)) {
+        $description = sp_clean($m[1]);
+    }
+
+    return [
+        'article'        => isset($params['Артикул:']) ? $params['Артикул:'] : mb_strtoupper($article),
+        'name'           => $name,
+        'brand'          => 'Костромской фильтр',
+        'category'       => '',
+        'state'          => '',
+        'barCode'        => '',
+        'packageCount'   => isset($params['Количество в групповой упаковке, шт:']) ? $params['Количество в групповой упаковке, шт:'] : '',
+        'volume'         => '',
+        'weight'         => '',
+        'weightNetto'    => '',
+        'standard'       => '',
+        'dimensionsText' => '',
+        'dims'           => $dims,
+        'oemNumbers'     => [],
+        'analogNumbers'  => [],
+        'documents'      => $docs,
+        'description'    => $description,
+    ];
+}
+
+function afilterProductAnalogs(string $article): array {
+    $url = afilterResolveUrl($article);
+    if ($url === null) {
+        return [];
+    }
+    $html = sp_fetchCached($url);
+    if ($html === null) {
+        return [];
+    }
+
+    $params  = afilterParseParams($html);
+    $results = [];
+
+    $analogStr = isset($params['Аналоги:']) ? $params['Аналоги:'] : '';
+    if ($analogStr !== '') {
+        $list = array_filter(array_map('trim', explode(',', $analogStr)));
+        foreach ($list as $a) {
+            if ($a !== '') {
+                $results[] = [
+                    'article'    => $article,
+                    'brand'      => 'Костромской фильтр',
+                    'oem_article' => $a,
+                    'oem_brand'  => '',
+                ];
+            }
+        }
+    }
+
+    $oemStr = isset($params['OEM:']) ? $params['OEM:'] : '';
+    if ($oemStr !== '') {
+        $list = array_filter(array_map('trim', explode(',', $oemStr)));
+        foreach ($list as $a) {
+            if ($a !== '') {
+                $results[] = [
+                    'article'    => $article,
+                    'brand'      => 'Костромской фильтр',
+                    'oem_article' => $a,
+                    'oem_brand'  => '',
+                ];
+            }
+        }
+    }
+
+    return $results;
+}
