@@ -3,6 +3,7 @@
 
   var MODE_MONITORING = 'monitoring';
   var MODE_PARSING = 'parsing';
+  var DEFAULT_MODE = MODE_PARSING;
 
   var MONITORING_COL_MAP = {
     direction:  0,
@@ -163,8 +164,10 @@
     var modeLabel = document.getElementById('kpiModeLabel');
     var modeIcon = document.getElementById('kpiModeIcon');
     var grid = document.querySelector('.kp-grid');
+    var centerTitle = document.getElementById('kpCenterTitle');
 
     if (mode === MODE_MONITORING) {
+      if (centerTitle) centerTitle.textContent = 'Мониторинг цен';
       if (grid) grid.classList.add('kp-grid--monitoring');
       if (actionsMon) { actionsMon.hidden = false; actionsMon.style.display = ''; }
       if (actionsParse) { actionsParse.hidden = true; actionsParse.style.display = 'none'; }
@@ -188,6 +191,7 @@
       if (actionsParse) { actionsParse.hidden = false; actionsParse.style.display = ''; }
       if (modeLabel) modeLabel.textContent = '\u0420\u0435\u0436\u0438\u043c \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u0430';
       if (modeIcon) modeIcon.innerHTML = '&#128269;';
+      if (centerTitle) centerTitle.textContent = 'Парсинг характеристик брендов';
       document.querySelectorAll('.kp-kpi--parser').forEach(function (el) { el.style.display = ''; });
       if (state.parseResults.length > 0) {
         if (tableMon) tableMon.hidden = true;
@@ -1930,8 +1934,8 @@
     initModeToggle();
     initSiteMenu();
     initUgaModal();
-    setMode(MODE_MONITORING);
-    log('\u0421\u0438\u0441\u0442\u0435\u043c\u0430 \u0433\u043e\u0442\u043e\u0432\u0430. \u0420\u0435\u0436\u0438\u043c: \u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 \u0446\u0435\u043d.');
+    setMode(DEFAULT_MODE);
+    log('\u0421\u0438\u0441\u0442\u0435\u043c\u0430 \u0433\u043e\u0442\u043e\u0432\u0430. \u0420\u0435\u0436\u0438\u043c: \u041f\u0430\u0440\u0441\u0438\u043d\u0433 \u0445\u0430\u0440\u0430\u043a\u0442\u0435\u0440\u0438\u0441\u0442\u0438\u043a \u0431\u0440\u0435\u043d\u0434\u043e\u0432.');
   });
 
 })();

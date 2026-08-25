@@ -106,7 +106,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
     <section class="kp-panel kp-panel--center" aria-label="Позиции">
       <div class="kp-panel-head kp-panel-head--toolbar">
-        <h2>Обработка номенклатуры</h2>
+        <h2 id="kpCenterTitle">Парсинг характеристик брендов</h2>
         <div class="kp-toolbar">
           <label class="kp-filter-toggle"><input type="checkbox" id="kpShowAll"> Показать все</label>
         </div>
