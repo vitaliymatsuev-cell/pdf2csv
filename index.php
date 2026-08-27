@@ -74,6 +74,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     <div class="kp-kpi kp-kpi--parser" data-site="dzaf" id="kpiParserDzaf" title="ДЗАФ">
       <img class="kp-kpi-icon" src="img/ico_dzaf.png" alt="ДЗАФ">
     </div>
+    <div class="kp-kpi kp-kpi--parser" data-site="masuma" id="kpiParserMasuma" title="Masuma">
+      <img class="kp-kpi-icon" src="img/ico_masuma.png" alt="Masuma">
+    </div>
   </section>
 
   <div class="kp-grid">
@@ -82,9 +85,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       <div class="kp-panel-head"><h2>Документ</h2></div>
 
       <div class="kp-dropzone" id="kpDropzone" tabindex="0">
-        <input type="file" id="kpFileInput" class="kp-file-input" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
-        <p class="kp-drop-title">Перетащите Excel сюда</p>
-        <p class="kp-drop-hint">Только .xlsx / .xls &#183; до 10 МБ</p>
+        <input type="file" id="kpFileInput" class="kp-file-input" accept=".xlsx,.xls,.html,.htm">
+        <p class="kp-drop-title">Перетащите Excel или HTML сюда</p>
+        <p class="kp-drop-hint">Только .xlsx / .xls / .html &#183; до 10 МБ</p>
         <button type="button" class="kp-btn kp-btn--secondary" id="kpPickBtn">Выбрать файл</button>
       </div>
 
@@ -147,6 +150,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
               <th>&#8470;</th>
               <th>Артикул</th>
               <th>Бренд</th>
+              <th>Наименование</th>
               <th>Артикул аналога</th>
               <th>Бренд аналога</th>
             </tr>
@@ -178,6 +182,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
           </thead>
           <tbody id="kpTableGwBody"></tbody>
         </table>
+
+        <!-- Секция применяемости masuma (ПКМ) -->
+        <div class="kp-masuma-applic" id="kpMasumaApplicability" hidden></div>
       </div>
     </section>
 

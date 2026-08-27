@@ -500,6 +500,17 @@ body{
 .kp-table--gw td:nth-child(12){white-space:normal}
 .kp-table--gw{font-size:11px;margin-top:4px}
 
+/* ── Секция применяемости masuma ── */
+.kp-masuma-applic{margin-top:18px;border-top:2px solid #e3e8ef;padding-top:10px}
+.kp-masuma-applic[hidden]{display:none}
+.kp-masuma-applic h3{margin:0 0 8px;font-size:15px;color:#1a2b4a}
+.kp-masuma-applic h4.kp-applic-brand{margin:12px 0 4px;font-size:13px;color:#1a73e8;text-transform:uppercase;letter-spacing:.4px}
+.kp-applic-model{font-size:12px;font-weight:600;color:#444;margin:6px 0 2px}
+.kp-table--applic{font-size:11px;margin:0 0 10px 0;width:100%;border-collapse:collapse}
+.kp-table--applic th{background:#f1f3f4;text-align:left;padding:4px 6px;position:sticky;top:0;white-space:nowrap}
+.kp-table--applic td{padding:3px 6px;border-bottom:1px solid #f1f3f4;vertical-align:top}
+
+
 /* ── Модалка результатов ugaautopart ── */
 .uga-modal-overlay{
   position:fixed;inset:0;z-index:1000;

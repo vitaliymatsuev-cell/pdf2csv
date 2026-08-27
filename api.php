@@ -4,8 +4,26 @@ require_once 'class.parser.php';
 
 error_reporting(0);
 ini_set('display_errors', 0);
+ini_set('error_log', __DIR__ . '/php_error.log');
 
 while (ob_get_level()) ob_end_clean();
+
+register_shutdown_function(function () {
+    $e = error_get_last();
+    if ($e !== null && in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+        @file_put_contents(
+            __DIR__ . '/php_error.log',
+            date('Y-m-d H:i:s') . ' FATAL: ' . $e['message'] . ' in ' . $e['file'] . ':' . $e['line'] . PHP_EOL,
+            FILE_APPEND
+        );
+        while (ob_get_level()) ob_end_clean();
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode([
+            'ok'    => false,
+            'error' => 'Фатальная ошибка сервера: ' . $e['message'],
+        ], JSON_UNESCAPED_UNICODE);
+    }
+});
 
 $action = $_POST['action'] ?? $_GET['action'] ?? '';
 
@@ -35,12 +53,15 @@ switch ($action) {
         }
 
         $isApi = ($site === 'goodwill');
+        $isMasuma = ($site === 'masuma');
         $results = [];
         $total = count($articles);
         $errors = 0;
 
         foreach ($articles as $index => $article) {
             if ($isApi) {
+                $data = $parser->getInnerParser()->parseByArticle($article);
+            } elseif ($isMasuma) {
                 $data = $parser->getInnerParser()->parseByArticle($article);
             } else {
                 $urlPattern = $parser->getUrlPattern();
@@ -622,6 +643,200 @@ switch ($action) {
                 'results'=> $rows,
             ]);
         }
+
+    case 'masuma_analogs':
+        require_once __DIR__ . '/class.parser.php';
+
+        $raw      = $_POST['articles'] ?? '';
+        $articles = array_values(array_filter(array_map('trim', explode("\n", $raw))));
+        if (empty($articles)) {
+            sendJson(['ok' => false, 'error' => 'Нет артикулов для запроса']);
+        }
+
+        $parser = createParser('masuma');
+        if (!$parser) {
+            sendJson(['ok' => false, 'error' => 'Парсер Masuma не создан']);
+        }
+
+        $results = [];
+        $errors  = 0;
+        $total   = count($articles);
+        $lastErr = '';
+        foreach ($articles as $idx => $article) {
+            $data = $parser->parseByArticle($article);
+            if (!empty($data)) {
+                $results = array_merge($results, $data);
+            } else {
+                $errors++;
+                if ($parser->lastError) $lastErr = $parser->lastError;
+            }
+            if ($idx < $total - 1) {
+                usleep(random_int(3000000, 10000000));
+            }
+        }
+        $resp = [
+            'ok'     => true,
+            'total'  => $total,
+            'found'  => count($results),
+            'errors' => $errors,
+            'results'=> $results,
+        ];
+        if ($errors > 0 && $lastErr !== '') {
+            $resp['warning'] = $lastErr;
+        }
+        sendJson($resp);
+
+    case 'masuma_card':
+    case 'masuma_applicability':
+        sendJson(['ok' => false, 'error' => 'Действие не поддерживается для Masuma']);
+
+    case 'masuma_parse_html':
+        require_once __DIR__ . '/class.parser.php';
+
+        $html = $_POST['html'] ?? '';
+        $task = $_POST['task'] ?? 'analogs';
+        if (empty($html)) {
+            sendJson(['ok' => false, 'error' => 'HTML-контент пуст']);
+        }
+        $parser = createParser('masuma');
+        if (!$parser) {
+            sendJson(['ok' => false, 'error' => 'Парсер Masuma не создан']);
+        }
+
+        $article = $parser->extractArticle($html);
+        $name    = $parser->extractProductName($html, $article);
+        $brand   = 'MASUMA';
+
+        if ($task === 'preview') {
+            sendJson([
+                'ok'      => true,
+                'article' => $article,
+                'brand'   => $brand,
+                'name'    => $name,
+            ]);
+        }
+
+        if ($task === 'card') {
+            sendJson([
+                'ok'             => true,
+                'article'        => $article,
+                'brand'          => $brand,
+                'name'           => $name,
+                'photo'          => $parser->extractPhoto($html),
+                'characteristics'=> $parser->extractCharacteristics($html),
+                'scheme'         => $parser->extractScheme($html),
+            ]);
+        }
+
+        if ($task === 'applicability') {
+            sendJson([
+                'ok'             => true,
+                'article'        => $article,
+                'brand'          => $brand,
+                'name'           => $name,
+                'applicability'  => $parser->extractApplicability($html),
+            ]);
+        }
+
+        // default: analogs
+        $results = [];
+        $seen = [];
+        $pattern = '/<a[^>]*title="([^"]*)"[^>]*href="[^"]*\/oem\/[^"]*"[^>]*>([^<]*)<\/a>/i';
+        if (preg_match_all($pattern, $html, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $m) {
+                $title = trim($m[1]);
+                $oemArticle = trim($m[2]);
+                if ($oemArticle === '') continue;
+                $oBrand = $parser->extractBrandFromTitle($title);
+                $oBrand = MasumaParser::normalizeBrand($oBrand);
+                $key = $oBrand . '|' . $oemArticle;
+                if (isset($seen[$key])) continue;
+                $seen[$key] = true;
+                $results[] = [
+                    'brand'       => $brand,
+                    'article'     => $article,
+                    'name'        => $name,
+                    'oem_brand'   => $oBrand,
+                    'oem_article' => $oemArticle,
+                ];
+            }
+        }
+        sendJson([
+            'ok'      => true,
+            'total'   => 1,
+            'found'   => count($results),
+            'errors'  => empty($results) ? 1 : 0,
+            'results' => $results,
+        ]);
+
+    case 'masuma_parse_url':
+        require_once __DIR__ . '/class.parser.php';
+
+        $url = trim($_POST['url'] ?? '');
+        $articleInput = $_POST['article'] ?? '';
+        if (empty($url)) {
+            sendJson(['ok' => false, 'error' => 'URL пуст']);
+        }
+        if (!preg_match('#^https?://masuma\.ru/product/#', $url)) {
+            sendJson(['ok' => false, 'error' => 'Допустимы только ссылки masuma.ru/product/...']);
+        }
+
+        $parser = createParser('masuma');
+        if (!$parser) {
+            sendJson(['ok' => false, 'error' => 'Парсер Masuma не создан']);
+        }
+
+        $body = null;
+        $reflection = new ReflectionMethod($parser, 'fetchPage');
+        $reflection->setAccessible(true);
+        $body = $reflection->invoke($parser, $url);
+
+        if ($body === null) {
+            $err = $parser->lastError ?: 'Не удалось загрузить страницу (captcha?)';
+            sendJson(['ok' => false, 'error' => $err]);
+        }
+
+        $results = [];
+        $seen = [];
+        $cleanArticle = $parser->extractArticle($body);
+        if ($cleanArticle === '') {
+            $cleanArticle = $articleInput;
+            $commaPos = strpos($cleanArticle, ',');
+            if ($commaPos !== false) {
+                $cleanArticle = trim(substr($cleanArticle, 0, $commaPos));
+            }
+            $cleanArticle = preg_replace('/^[A-ZА-ЯЁ]+\s+/i', '', $cleanArticle);
+            $cleanArticle = trim($cleanArticle);
+            if ($cleanArticle === '') $cleanArticle = $articleInput;
+        }
+        $productName = $parser->extractProductName($body, $cleanArticle);
+        $pattern = '/<a[^>]*title="([^"]*)"[^>]*href="[^"]*\/oem\/[^"]*"[^>]*>([^<]*)<\/a>/i';
+        if (preg_match_all($pattern, $body, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $m) {
+                $title = trim($m[1]);
+                $oemArticle = trim($m[2]);
+                if ($oemArticle === '') continue;
+                $brand = $parser->extractBrandFromTitle($title);
+                $brand = MasumaParser::normalizeBrand($brand);
+                $key = $brand . '|' . $oemArticle;
+                if (isset($seen[$key])) continue;
+                $seen[$key] = true;
+                $results[] = [
+                    'brand'       => 'MASUMA',
+                    'article'     => $cleanArticle,
+                    'name'        => $productName,
+                    'oem_brand'   => $brand,
+                    'oem_article' => $oemArticle,
+                ];
+            }
+        }
+        sendJson([
+            'ok'      => true,
+            'total'   => 1,
+            'found'   => count($results),
+            'errors'  => empty($results) ? 1 : 0,
+            'results' => $results,
+        ]);
 
     default:
         sendJson(['ok' => false, 'error' => 'Неизвестное действие: ' . $action]);

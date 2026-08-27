@@ -33,6 +33,7 @@
   var state = {
     mode: MODE_PARSING,
     activeSite: 'hola',
+    showAll: true,
     file: null,
     workbook: null,
     headers: [],
@@ -60,14 +61,15 @@
     parsing: false
   };
 
-  var GW_SITES = ['goodwill', 'hola', 'ween', 'lynx', 'afilter', 'dzaf'];
+  var GW_SITES = ['goodwill', 'hola', 'ween', 'lynx', 'afilter', 'dzaf', 'masuma'];
   var GW_TASKS = {
     goodwill: ['analogs', 'card', 'applicability'],
     hola:     ['card', 'applicability'],
     ween:     ['card', 'applicability'],
     lynx:     ['analogs', 'card', 'applicability'],
     afilter:  ['analogs', 'card'],
-    dzaf:     ['analogs', 'card']
+    dzaf:     ['analogs', 'card'],
+    masuma:   ['analogs', 'card', 'applicability']
   };
   var GW_LABELS = { analogs: 'Аналоги', card: 'Карточка товара', applicability: 'Применяемость' };
 
@@ -131,12 +133,17 @@
         var btn = document.getElementById(id);
         if (btn) btn.disabled = !enabled;
       });
+      var parseFullBtn = document.getElementById('kpBtnParseFull');
+      if (parseFullBtn && state.showAll) parseFullBtn.disabled = true;
     }
   }
 
   function setActiveSite(site) {
     state.activeSite = site;
     if (GW_SITES.indexOf(site) < 0) state.gwTask = null;
+    state.showAll = false;
+    var showAllCb = document.getElementById('kpShowAll');
+    if (showAllCb) showAllCb.checked = false;
     var hidden = document.getElementById('activeSite');
     if (hidden) hidden.value = site;
     document.querySelectorAll('.kp-kpi--parser').forEach(function (el) {
@@ -151,6 +158,17 @@
       updateKpi('lines', state.articles.length);
       updateKpi('found', state.articles.length);
       enableButtons(state.articles.length > 0);
+    } else if (state.mode === MODE_PARSING) {
+      var manualEl = document.getElementById('kpManualArticles');
+      if (manualEl && manualEl.value.trim()) {
+        state.articles = manualEl.value.split(/[\n,]+/).map(function(s){ return s.trim(); }).filter(function(s){ return s.length >= 2; });
+        var seenArt = {}; state.articles = state.articles.filter(function(a){ var k=a.toUpperCase(); if(seenArt[k])return false; seenArt[k]=true; return true; });
+      }
+      if (state.articles.length > 0) {
+        updateKpi('lines', state.articles.length);
+        updateKpi('found', state.articles.length);
+        enableButtons(true);
+      }
     }
   }
 
@@ -331,7 +349,7 @@
 
   /* === Article extraction === */
 
-  var BRAND_MAP = { hola: 'HOLA', ween: 'WEEN', goodwill: 'GOODWILL', lynx: 'LYNXAUTO', afilter: 'КОСТРОМСКОЙ ФИЛЬТР', dzaf: 'ДЗАФ' };
+  var BRAND_MAP = { hola: 'HOLA', ween: 'WEEN', goodwill: 'GOODWILL', lynx: 'LYNXAUTO', afilter: 'КОСТРОМСКОЙ ФИЛЬТР', dzaf: 'ДЗАФ', masuma: 'MASUMA' };
 
   function extractArticles() {
     var articles = [];
@@ -342,7 +360,7 @@
       state.rows.forEach(function (row) {
         var val = String(row[col] || '').trim();
         if (val === '' || val.length < 2) return;
-        if (brandCol >= 0) {
+        if (!state.showAll && brandCol >= 0) {
           var rowBrand = String(row[brandCol] || '').trim().toUpperCase();
           if (rowBrand !== '' && rowBrand !== activeBrand) return;
         }
@@ -603,10 +621,18 @@
     table.hidden = false;
     if (empty) empty.hidden = true;
     tbody.innerHTML = '';
-    state.rows.forEach(function (row, i) {
+    var brandCol = state.detectedBrandCol;
+    var activeBrand = (BRAND_MAP[state.activeSite] || '').toUpperCase();
+    var num = 0;
+    state.rows.forEach(function (row) {
+      if (!state.showAll && brandCol >= 0) {
+        var rowBrand = String(row[brandCol] || '').trim().toUpperCase();
+        if (rowBrand !== '' && rowBrand !== activeBrand) return;
+      }
+      num++;
       var tr = document.createElement('tr');
       var tdNum = document.createElement('td');
-      tdNum.textContent = i + 1;
+      tdNum.textContent = num;
       tr.appendChild(tdNum);
       var tdArt = document.createElement('td');
       tdArt.style.fontWeight = 'bold';
@@ -614,7 +640,7 @@
       tdArt.textContent = state.detectedArticleCol >= 0 ? (row[state.detectedArticleCol] || '') : '';
       tr.appendChild(tdArt);
       var tdBrand = document.createElement('td');
-      tdBrand.textContent = state.detectedBrandCol >= 0 ? (row[state.detectedBrandCol] || '') : '';
+      tdBrand.textContent = brandCol >= 0 ? (row[brandCol] || '') : '';
       tr.appendChild(tdBrand);
       var tdOemArt = document.createElement('td');
       tdOemArt.textContent = '';
@@ -698,9 +724,9 @@
   function processFile(file) {
     if (!file) return;
     var ext = file.name.split('.').pop().toLowerCase();
-    if (ext !== 'xlsx' && ext !== 'xls') {
-      log('\u041e\u0448\u0438\u0431\u043a\u0430: \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0444\u0430\u0439\u043b\u044b Excel (.xlsx, .xls)', 'error');
-      alert('\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0444\u0430\u0439\u043b\u044b Excel (.xlsx, .xls)');
+    if (ext !== 'xlsx' && ext !== 'xls' && ext !== 'html' && ext !== 'htm') {
+      log('\u041e\u0448\u0438\u0431\u043a\u0430: \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u0444\u0430\u0439\u043b\u044b .xlsx, .xls \u0438\u043b\u0438 .html', 'error');
+      alert('\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u0444\u0430\u0439\u043b\u044b .xlsx, .xls \u0438\u043b\u0438 .html');
       return;
     }
     state.file = file;
@@ -709,7 +735,61 @@
     showFileInfo(file);
     setProcessing(true);
     setStage('upload', 'active');
+    var manualInput = document.getElementById('kpManualInput');
+    if (manualInput) manualInput.hidden = true;
     log('\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043d \u0444\u0430\u0439\u043b: ' + file.name);
+
+    var fileExt = file.name.split('.').pop().toLowerCase();
+    if (fileExt === 'html' || fileExt === 'htm') {
+      var htmlReader = new FileReader();
+      htmlReader.onload = function (ev) {
+        var htmlContent = ev.target.result;
+        var fd = new FormData();
+        fd.append('action', 'masuma_parse_html');
+        fd.append('task', 'preview');
+        fd.append('html', htmlContent);
+        fd.append('article', file.name.replace(/\.[^.]+$/, ''));
+        setStage('upload', 'done');
+        setStage('read', 'active');
+        log('\u0417\u0430\u043f\u0440\u043e\u0441 \u043f\u0440\u0435\u0434\u043f\u0440\u043e\u0441\u043c\u043e\u0442\u0440\u0430 masuma HTML...');
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', 'api.php', true);
+        xhr.timeout = 30000;
+        xhr.onload = function () {
+          try {
+            var resp = JSON.parse(xhr.responseText);
+            setStage('read', 'done');
+            setStage('parse', 'done');
+            setStage('done', 'done');
+            setProcessing(false);
+            if (resp.ok && resp.article) {
+              state.htmlContent = htmlContent;
+              state.articles = [resp.article];
+              state.masumaProduct = null;
+              state.masumaApplicability = [];
+              var applicEl = document.getElementById('kpMasumaApplicability');
+              if (applicEl) { applicEl.innerHTML = ''; applicEl.hidden = true; }
+              setActiveSite('masuma');
+              showParseResults([{ brand: resp.brand, article: resp.article, name: resp.name }]);
+              updateKpi('found', 1);
+              enableButtons(true);
+              log('\u041d\u0430\u0439\u0434\u0435\u043d: \u0410\u0440\u0442\u0438\u043a\u0443\u043b ' + resp.article + ', \u0411\u0440\u0435\u043d\u0434 ' + resp.brand + '. \u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u0438\u0437 \u041f\u041a\u041c (\u041a\u0430\u0440\u0442\u043e\u0447\u043a\u0430 \u0442\u043e\u0430\u0440\u0430 / \u0410\u043d\u0430\u043b\u043e\u0433\u0438 / \u041f\u0440\u0438\u043c\u0435\u043d\u044f\u0435\u043c\u043e\u0441\u0442\u044c) \u0438 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 \u00ab\u0417\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u00bb.', 'success');
+            } else {
+              log('\u0418\u0437 HTML \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0438\u0437\u0432\u043b\u0435\u0447\u044c \u0430\u0440\u0442\u0438\u043a\u0443\u043b: ' + (resp.error || 'нет данных'), 'error');
+            }
+          } catch (e) {
+            setStage('read', 'error');
+            setProcessing(false);
+            log('\u041e\u0448\u0438\u0431\u043a\u0430 \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0438 HTML: ' + e.message, 'error');
+          }
+        };
+        xhr.onerror = function () { setProcessing(false); log('\u041e\u0448\u0438\u0431\u043a\u0430 \u0441\u0435\u0442\u0438', 'error'); };
+        xhr.ontimeout = function () { setProcessing(false); log('\u0422\u0430\u0439\u043c\u0430\u0443\u0442', 'error'); };
+        xhr.send(fd);
+      };
+      htmlReader.readAsText(file);
+      return;
+    }
 
     var reader = new FileReader();
     reader.onload = function (e) {
@@ -934,59 +1014,180 @@
     }
   }
 
-  function startParse() {
+  async function startParse() {
     if (state.parsing) return;
     if (GW_SITES.indexOf(state.activeSite) >= 0 && state.gwTask) {
       runSiteTask(state.activeSite, state.gwTask, state.articles);
       return;
     }
     if (state.articles.length === 0) { log('\u041d\u0435\u0442 \u0430\u0440\u0442\u0438\u043a\u0443\u043b\u043e\u0432 \u0434\u043b\u044f \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u0430', 'error'); return; }
+
+    if (state.activeSite === 'masuma') {
+      var masumaUrls = state.articles.filter(function (a) { return /^https?:\/\/masuma\.ru\/product\//i.test(a); });
+      if (masumaUrls.length > 0) {
+        state.parsing = true;
+        enableButtons(false);
+        setStage('upload', 'done');
+        setStage('read', 'done');
+        setStage('parse', 'active');
+        log('\u041f\u0430\u0440\u0441\u0438\u043d\u0433 masuma \u043f\u043e URL \u2014 ' + masumaUrls.length + ' \u0441\u0441\u044b\u043b\u043e\u043a...');
+        var allUrlResults = [];
+        var ocrUrl = document.getElementById('kpOcrPreview');
+        for (var ui = 0; ui < masumaUrls.length; ui++) {
+          var masumaUrl = masumaUrls[ui];
+          var fdUrl = new FormData();
+          fdUrl.append('action', 'masuma_parse_url');
+          fdUrl.append('url', masumaUrl);
+          fdUrl.append('article', masumaUrl);
+          try {
+            var respUrl = await new Promise(function (resolve, reject) {
+              var xhrUrl = new XMLHttpRequest();
+              xhrUrl.open('POST', 'api.php', true);
+              xhrUrl.timeout = 60000;
+              xhrUrl.onload = function () { try { resolve(JSON.parse(xhrUrl.responseText)); } catch (e) { reject(e); } };
+              xhrUrl.onerror = function () { reject(new Error('\u041e\u0448\u0438\u0431\u043a\u0430 \u0441\u0435\u0442\u0438')); };
+              xhrUrl.ontimeout = function () { reject(new Error('\u0422\u0430\u0439\u043c\u0430\u0443\u0442')); };
+              xhrUrl.send(fdUrl);
+            });
+            if (respUrl.ok && respUrl.results) {
+              allUrlResults = allUrlResults.concat(respUrl.results);
+              if (ocrUrl) {
+                if (ocrUrl.textContent === '\u0417\u0430\u0433\u0440\u0443\u0436\u0438\u0442\u0435 Excel-\u0444\u0430\u0439\u043b \u0434\u043b\u044f \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u044f \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u043c\u043e\u0433\u043e.') ocrUrl.textContent = '';
+                var uLine = document.createElement('div');
+                uLine.textContent = (ui + 1) + '. ' + masumaUrl + ' \u2192 ' + respUrl.results.length + ' \u0448\u0442.';
+                uLine.style.color = respUrl.results.length > 0 ? '#1a73e8' : '#999';
+                ocrUrl.appendChild(uLine);
+                ocrUrl.scrollTop = ocrUrl.scrollHeight;
+              }
+            } else {
+              if (ocrUrl) {
+                if (ocrUrl.textContent === '\u0417\u0430\u0433\u0440\u0443\u0436\u0438\u0442\u0435 Excel-\u0444\u0430\u0439\u043b \u0434\u043b\u044f \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u044f \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u043c\u043e\u0433\u043e.') ocrUrl.textContent = '';
+                var uErr = document.createElement('div');
+                uErr.textContent = (ui + 1) + '. ' + masumaUrl + ' \u2192 \u043e\u0448\u0438\u0431\u043a\u0430: ' + (respUrl.error || '\u043d\u0435\u0442');
+                uErr.style.color = '#d93025';
+                ocrUrl.appendChild(uErr);
+                ocrUrl.scrollTop = ocrUrl.scrollHeight;
+              }
+            }
+          } catch (eUrl) {
+            if (ocrUrl) {
+              if (ocrUrl.textContent === '\u0417\u0430\u0433\u0440\u0443\u0436\u0438\u0442\u0435 Excel-\u0444\u0430\u0439\u043b \u0434\u043b\u044f \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u044f \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u043c\u043e\u0433\u043e.') ocrUrl.textContent = '';
+              var uErr2 = document.createElement('div');
+              uErr2.textContent = (ui + 1) + '. ' + masumaUrl + ' \u2192 \u043e\u0448\u0438\u0431\u043a\u0430: ' + eUrl.message;
+              uErr2.style.color = '#d93025';
+              ocrUrl.appendChild(uErr2);
+              ocrUrl.scrollTop = ocrUrl.scrollHeight;
+            }
+          }
+          if (ui < masumaUrls.length - 1) await new Promise(function (r) { setTimeout(r, 1000); });
+        }
+        state.parsing = false;
+        setProcessing(false);
+        setStage('parse', 'done');
+        setStage('done', 'done');
+        updateKpi('found', allUrlResults.length);
+        if (allUrlResults.length > 0) {
+          state.parseResults = allUrlResults;
+          enableButtons(true);
+          showParseResults(allUrlResults);
+        } else {
+          enableButtons(state.articles.length > 0);
+          log('\u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e.', 'error');
+        }
+        renderPreview();
+        return;
+      }
+    }
+
     state.parsing = true;
     enableButtons(false);
     setStage('upload', 'done');
     setStage('read', 'done');
     setStage('parse', 'active');
     log('\u0417\u0430\u043f\u0443\u0441\u043a \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u0430 (' + state.activeSite.toUpperCase() + ') \u2014 ' + state.articles.length + ' \u0430\u0440\u0442\u0438\u043a\u0443\u043b\u043e\u0432...');
-    var formData = new FormData();
-    formData.append('action', 'parse');
-    formData.append('site', state.activeSite);
-    formData.append('articles', state.articles.join('\n'));
-    var xhr = new XMLHttpRequest();
-    xhr.open('POST', 'api.php', true);
-    xhr.timeout = 600000;
-    xhr.onload = function () {
-      state.parsing = false;
-      setProcessing(false);
-      if (xhr.status === 200) {
-        try {
-          var resp = JSON.parse(xhr.responseText);
-          if (resp.ok) {
-            setStage('parse', 'done');
-            setStage('done', 'done');
-            updateKpi('found', resp.found);
-            log('\u041f\u0430\u0440\u0441\u0438\u043d\u0433 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d. \u041d\u0430\u0439\u0434\u0435\u043d\u043e: ' + resp.found + ' \u0438\u0437 ' + resp.total, 'success');
-            if (resp.results && resp.results.length > 0) {
-              state.parseResults = resp.results;
-              enableButtons(true);
-              showParseResults(resp.results);
-              renderPreview();
+
+    var allResults = [];
+    var ocrEl = document.getElementById('kpOcrPreview');
+
+    for (var i = 0; i < state.articles.length; i++) {
+      var article = state.articles[i];
+      var formData = new FormData();
+      formData.append('action', 'parse');
+      formData.append('site', state.activeSite);
+      formData.append('articles', article);
+
+      try {
+        var resp = await new Promise(function (resolve, reject) {
+          var xhr = new XMLHttpRequest();
+          xhr.open('POST', 'api.php', true);
+          xhr.timeout = 300000;
+          xhr.onload = function () {
+            try { resolve(JSON.parse(xhr.responseText)); }
+            catch (e) { reject(e); }
+          };
+          xhr.onerror = function () { reject(new Error('\u041e\u0448\u0438\u0431\u043a\u0430 \u0441\u0435\u0442\u0438')); };
+          xhr.ontimeout = function () { reject(new Error('\u0422\u0430\u0439\u043c\u0430\u0443\u0442')); };
+          xhr.send(formData);
+        });
+
+        if (resp.ok && resp.results) {
+          var count = resp.results.length;
+          allResults = allResults.concat(resp.results);
+          if (ocrEl) {
+            if (ocrEl.textContent === '\u0417\u0430\u0433\u0440\u0443\u0436\u0438\u0442\u0435 Excel-\u0444\u0430\u0439\u043b \u0434\u043b\u044f \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u044f \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u043c\u043e\u0433\u043e.') ocrEl.textContent = '';
+            var line = document.createElement('div');
+            line.textContent = (i + 1) + '. ' + article + ' \u2192 ' + count + ' \u0448\u0442.';
+            line.style.color = count > 0 ? '#1a73e8' : '#999';
+            ocrEl.appendChild(line);
+            if (resp.warning) {
+              var warnLine = document.createElement('div');
+              warnLine.textContent = '  \u26a0 ' + resp.warning;
+              warnLine.style.color = '#d93025';
+              warnLine.style.fontStyle = 'italic';
+              ocrEl.appendChild(warnLine);
             }
-          } else {
-            setStage('parse', 'error');
-            log('\u041e\u0448\u0438\u0431\u043a\u0430: ' + (resp.error || '\u041d\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043d\u0430\u044f'), 'error');
+            ocrEl.scrollTop = ocrEl.scrollHeight;
           }
-        } catch (e) {
-          setStage('parse', 'error');
-          log('\u041e\u0448\u0438\u0431\u043a\u0430 \u0440\u0430\u0437\u0431\u043e\u0440\u0430: ' + e.message, 'error');
+        } else {
+          if (ocrEl) {
+            if (ocrEl.textContent === '\u0417\u0430\u0433\u0440\u0443\u0436\u0438\u0442\u0435 Excel-\u0444\u0430\u0439\u043b \u0434\u043b\u044f \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u044f \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u043c\u043e\u0433\u043e.') ocrEl.textContent = '';
+            var errLine = document.createElement('div');
+            errLine.textContent = (i + 1) + '. ' + article + ' \u2192 \u043d\u0435\u0442';
+            errLine.style.color = '#999';
+            ocrEl.appendChild(errLine);
+            ocrEl.scrollTop = ocrEl.scrollHeight;
+          }
         }
-      } else {
-        setStage('parse', 'error');
-        log('\u041e\u0448\u0438\u0431\u043a\u0430 HTTP: ' + xhr.status, 'error');
+      } catch (e) {
+        if (ocrEl) {
+          if (ocrEl.textContent === '\u0417\u0430\u0433\u0440\u0443\u0436\u0438\u0442\u0435 Excel-\u0444\u0430\u0439\u043b \u0434\u043b\u044f \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u044f \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u043c\u043e\u0433\u043e.') ocrEl.textContent = '';
+          var errLine2 = document.createElement('div');
+          errLine2.textContent = (i + 1) + '. ' + article + ' \u2192 \u043e\u0448\u0438\u0431\u043a\u0430: ' + e.message;
+          errLine2.style.color = '#d93025';
+          ocrEl.appendChild(errLine2);
+          ocrEl.scrollTop = ocrEl.scrollHeight;
+        }
       }
-    };
-    xhr.onerror = function () { state.parsing = false; setProcessing(false); setStage('parse', 'error'); log('\u041e\u0448\u0438\u0431\u043a\u0430 \u0441\u0435\u0442\u0438', 'error'); };
-    xhr.ontimeout = function () { state.parsing = false; setProcessing(false); setStage('parse', 'error'); log('\u0422\u0430\u0439\u043c\u0430\u0443\u0442 (10 \u043c\u0438\u043d)', 'error'); };
-    xhr.send(formData);
+
+      if (i < state.articles.length - 1) {
+        await new Promise(function (r) { setTimeout(r, 1000); });
+      }
+    }
+
+    state.parsing = false;
+    setProcessing(false);
+    setStage('parse', 'done');
+    setStage('done', 'done');
+    updateKpi('found', allResults.length);
+    if (allResults.length > 0) {
+      state.parseResults = allResults;
+      enableButtons(true);
+      showParseResults(allResults);
+    } else {
+      enableButtons(state.articles.length > 0);
+      log('\u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e.', 'error');
+    }
+    renderPreview();
   }
 
   function showParseResults(results) {
@@ -1015,6 +1216,11 @@
       var tdBrand = document.createElement('td');
       tdBrand.textContent = row.brand || '';
       tr.appendChild(tdBrand);
+      var tdName = document.createElement('td');
+      tdName.textContent = row.name || '';
+      tdName.style.fontSize = '0.85em';
+      tdName.style.color = '#666';
+      tr.appendChild(tdName);
       var tdOemArt = document.createElement('td');
       tdOemArt.style.fontWeight = '600';
       tdOemArt.textContent = row.oem_article || '';
@@ -1031,9 +1237,9 @@
 
   function copyToClipboard() {
     if (!state.parseResults || state.parseResults.length === 0) { log('\u041d\u0435\u0442 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u043e\u0432', 'error'); return; }
-    var lines = ['\u0410\u0440\u0442\u0438\u043a\u0443\u043b\t\u0411\u0440\u0435\u043d\u0434\t\u0410\u0440\u0442\u0438\u043a\u0443\u043b \u0430\u043d\u0430\u043b\u043e\u0433\u0430\t\u0411\u0440\u0435\u043d\u0434 \u0430\u043d\u0430\u043b\u043e\u0433\u0430'];
+    var lines = ['\u0410\u0440\u0442\u0438\u043a\u0443\u043b\t\u0411\u0440\u0435\u043d\u0434\t\u041d\u0430\u0438\u043c\u0435\u043d\u043e\u0432\u0430\u043d\u0438\u0435\t\u0410\u0440\u0442\u0438\u043a\u0443\u043b \u0430\u043d\u0430\u043b\u043e\u0433\u0430\t\u0411\u0440\u0435\u043d\u0434 \u0430\u043d\u0430\u043b\u043e\u0433\u0430'];
     state.parseResults.forEach(function (row) {
-      lines.push((row.article || '') + '\t' + (row.brand || '') + '\t' + (row.oem_article || '') + '\t' + (row.oem_brand || ''));
+      lines.push((row.article || '') + '\t' + (row.brand || '') + '\t' + (row.name || '') + '\t' + (row.oem_article || '') + '\t' + (row.oem_brand || ''));
     });
     var text = lines.join('\n');
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1071,12 +1277,12 @@
 
   function downloadExcel() {
     if (!state.parseResults || state.parseResults.length === 0) { log('\u041d\u0435\u0442 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u043e\u0432 \u0434\u043b\u044f \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0430', 'error'); return; }
-    var wsData = [['\u0410\u0440\u0442\u0438\u043a\u0443\u043b', '\u0411\u0440\u0435\u043d\u0434', '\u0410\u0440\u0442\u0438\u043a\u0443\u043b \u0430\u043d\u0430\u043b\u043e\u0433\u0430', '\u0411\u0440\u0435\u043d\u0434 \u0430\u043d\u0430\u043b\u043e\u0433\u0430']];
+    var wsData = [['\u0410\u0440\u0442\u0438\u043a\u0443\u043b', '\u0411\u0440\u0435\u043d\u0434', '\u041d\u0430\u0438\u043c\u0435\u043d\u043e\u0432\u0430\u043d\u0438\u0435', '\u0410\u0440\u0442\u0438\u043a\u0443\u043b \u0430\u043d\u0430\u043b\u043e\u0433\u0430', '\u0411\u0440\u0435\u043d\u0434 \u0430\u043d\u0430\u043b\u043e\u0433\u0430']];
     state.parseResults.forEach(function (row) {
-      wsData.push([row.article || '', row.brand || '', row.oem_article || '', row.oem_brand || '']);
+      wsData.push([row.article || '', row.brand || '', row.name || '', row.oem_article || '', row.oem_brand || '']);
     });
     var ws = XLSX.utils.aoa_to_sheet(wsData);
-    ws['!cols'] = [{ wch: 20 }, { wch: 15 }, { wch: 20 }, { wch: 15 }];
+    ws['!cols'] = [{ wch: 20 }, { wch: 15 }, { wch: 40 }, { wch: 20 }, { wch: 15 }];
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, '\u0410\u043d\u0430\u043b\u043e\u0433\u0438');
     var fileName = 'parsed_analogs.xlsx';
@@ -1169,6 +1375,9 @@
     state.articles = [];
     state.parseResults = [];
     state.monitoringData = [];
+    state.htmlContent = null;
+    state.masumaProduct = null;
+    state.masumaApplicability = [];
     state.ugaResults = {};
     state.dnrResults = {};
     state.detectedArticleCol = -1;
@@ -1185,6 +1394,9 @@
     state.detectedRfRoznCol = -1;
     state.detectedNotesCol = -1;
     state.parsing = false;
+    state.showAll = true;
+    var showAllCb = document.getElementById('kpShowAll');
+    if (showAllCb) showAllCb.checked = true;
 
     var tMon = document.getElementById('kpTableMonitoring');
     var tParse = document.getElementById('kpTable');
@@ -1200,6 +1412,8 @@
     if (tParse) tParse.hidden = true;
     if (tbMon) tbMon.innerHTML = '';
     if (tbParse) tbParse.innerHTML = '';
+    var applicEl = document.getElementById('kpMasumaApplicability');
+    if (applicEl) { applicEl.innerHTML = ''; applicEl.hidden = true; }
     if (empty) empty.hidden = false;
     var manualInput = document.getElementById('kpManualInput');
     var manualArticles = document.getElementById('kpManualArticles');
@@ -1227,6 +1441,17 @@
           setActiveSite(site);
           log('\u0412\u044b\u0431\u0440\u0430\u043d \u043f\u0430\u0440\u0441\u0435\u0440: ' + site.toUpperCase());
           if (state.articles.length > 0) enableButtons(true);
+          else if (state.rows.length === 0 && state.mode === MODE_PARSING) {
+            var manualEl = document.getElementById('kpManualArticles');
+            if (manualEl && manualEl.value.trim()) {
+              state.articles = manualEl.value.split(/[\n,]+/).map(function(s){ return s.trim(); }).filter(function(s){ return s.length >= 2; });
+              var seenArt = {}; state.articles = state.articles.filter(function(a){ var k=a.toUpperCase(); if(seenArt[k])return false; seenArt[k]=true; return true; });
+              if (state.articles.length > 0) {
+                updateKpi('lines', state.articles.length);
+                enableButtons(true);
+              }
+            }
+          }
         }
       });
     });
@@ -1272,7 +1497,18 @@
           enableButtons(state.articles.length > 0);
           log('\u041f\u043e\u0432\u0442\u043e\u0440\u043d\u044b\u0439 \u0440\u0430\u0437\u0431\u043e\u0440: ' + state.articles.length + ' \u0430\u0440\u0442\u0438\u043a\u0443\u043b\u043e\u0432', 'success');
         } else {
-          log('\u041d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445', 'error');
+          var manualEl = document.getElementById('kpManualArticles');
+          if (manualEl && manualEl.value.trim()) {
+            state.articles = manualEl.value.split(/[\n,]+/).map(function(s){ return s.trim(); }).filter(function(s){ return s.length >= 2; });
+            var seenArt = {}; state.articles = state.articles.filter(function(a){ var k=a.toUpperCase(); if(seenArt[k])return false; seenArt[k]=true; return true; });
+            renderParsingTable();
+            renderPreview();
+            updateKpi('lines', state.articles.length);
+            enableButtons(state.articles.length > 0);
+            log('\u041f\u043e\u0432\u0442\u043e\u0440\u043d\u044b\u0439 \u0440\u0430\u0437\u0431\u043e\u0440: ' + state.articles.length + ' \u0430\u0440\u0442\u0438\u043a\u0443\u043b\u043e\u0432', 'success');
+          } else {
+            log('\u041d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445', 'error');
+          }
         }
       });
     }
@@ -1717,6 +1953,20 @@
       cells.forEach(function (c) {
         var td = document.createElement('td');
         if (c === null || c === undefined) { td.textContent = ''; }
+        else if (typeof c === 'object') {
+          if (c.url) {
+            var a = document.createElement('a');
+            a.href = c.url;
+            a.target = '_blank';
+            a.textContent = c.text || c.url;
+            a.title = c.url;
+            td.appendChild(a);
+          } else if (c.html !== undefined) {
+            td.innerHTML = c.html;
+          } else {
+            td.textContent = '';
+          }
+        }
         else {
           var s = String(c);
           if (s.indexOf('http') === 0 && s.indexOf('\n') === -1) {
@@ -1837,7 +2087,7 @@
     document.body.removeChild(ta);
   }
 
-  function runSiteTask(site, type, articles) {
+  async function runSiteTask(site, type, articles) {
     if (state.mode !== MODE_PARSING) setMode(MODE_PARSING);
     setActiveSite(site);
     articles = (articles && articles.length) ? articles : state.articles;
@@ -1847,6 +2097,17 @@
         articles = el.value.split(/[\n,]+/).map(function(s){ return s.trim(); }).filter(function(s){ return s.length >= 2; });
         var seen = {}; articles = articles.filter(function(a){ var k=a.toUpperCase(); if(seen[k])return false; seen[k]=true; return true; });
       }
+    }
+    if (site === 'masuma') {
+      if (!state.htmlContent) {
+        log('Сначала импортируйте HTML-файл masuma (перетащите файл в зону загрузки)', 'error');
+        state.parsing = false;
+        setProcessing(false);
+        enableButtons(true);
+        return;
+      }
+      await runMasumaTask(type || 'analogs');
+      return;
     }
     state.parsing = true;
     enableButtons(false);
@@ -1865,84 +2126,237 @@
     log(siteUpper + ' (' + label + '): запрос для ' + articles.length + ' артикулов...');
 
     var action = (site === 'goodwill' ? 'goodwill_' : site + '_') + type;
-    var formData = new FormData();
-    formData.append('action', action);
-    formData.append('articles', articles.join('\n'));
-    var xhr = new XMLHttpRequest();
-    xhr.open('POST', 'api.php', true);
-    xhr.timeout = 600000;
-    xhr.onload = function () {
+    var allResults = [];
+    var ocrEl = document.getElementById('kpOcrPreview');
+
+    for (var i = 0; i < articles.length; i++) {
+      var article = articles[i];
+      var formData = new FormData();
+      formData.append('action', action);
+      formData.append('articles', article);
+
       try {
-        var resp = JSON.parse(xhr.responseText);
-        if (!resp.ok) { log('Ошибка: ' + (resp.error || ''), 'error'); return; }
-        if (type === 'card') {
-          var products = resp.products || resp.rows || [];
-          if (products.length) {
-            if (site === 'goodwill') {
-              renderGwCard(products);
-            } else {
-              var headers = ['№', 'Артикул', 'Бренд', 'Наименование', 'Категория', 'ШК', 'В упак.', 'Вес'];
-              var dims = {};
-              var dimOrder = [];
-              products.forEach(function (p) {
-                (p.dims || []).forEach(function (d) {
-                  var key = d.type || '';
-                  if (!dims[key]) { dims[key] = key; dimOrder.push(key); }
-                });
-              });
-              dimOrder.forEach(function (k) { headers.push(k); });
-              headers.push('Описание');
-              headers.push('Документы');
-              var rows = products.map(function (p, i) {
-                var r = [i + 1, p.article, p.brand, p.name, p.category, p.barCode, p.packageCount, p.weight];
-                dimOrder.forEach(function (k) {
-                  var found = (p.dims || []).find(function (d) { return d.type === k; });
-                  r.push(found ? found.value : '');
-                });
-                r.push(p.description || '');
-                var docs = p.documents || [];
-                r.push(docs.length ? docs.join('\n') : '');
-                return r;
-              });
-              renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
-              showCenterTable('kpTable');
-            }
-            log('Карточки получены: ' + products.length + ' из ' + resp.total, 'success');
-          } else { log('Карточки не найдены', 'error'); }
-        } else if (type === 'analogs') {
-          if (resp.results && resp.results.length) {
-            var headers = ['№', 'Артикул', 'Бренд', 'Артикул аналога', 'Бренд аналога'];
-            var rows = resp.results.map(function (r, i) {
-              return [i + 1, r.article, r.brand, r.oem_article, r.oem_brand];
-            });
-            renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
-            showCenterTable('kpTable');
-            log('Аналоги: найдено ' + resp.found + ' из ' + resp.total, 'success');
-          } else { log('Аналоги не найдены', 'error'); }
-        } else if (type === 'applicability') {
-          if (resp.rows && resp.rows.length) {
-            var headers = ['№', 'Исх. артикул', 'Марка', 'Модель', 'Модификация', 'Двигатель', 'л.с.', 'кВт', 'Период'];
-            var rows = resp.rows.map(function (r, i) {
-              var sd = r.startDate || '';
-              var ed = r.endDate || '';
-              var period = sd && ed ? sd + ' – ' + ed : (sd || ed || '');
-              return [i + 1, r.article, r.carMark, r.carModel, r.carModification, r.engine, r.hp, r.kw, period];
-            });
-            renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
-            showCenterTable('kpTable');
-            log('Применяемость: ' + resp.count + ' записей для ' + resp.total + ' артикулов', 'success');
-          } else { log('Применяемость не найдена', 'error'); }
+        var resp = await new Promise(function (resolve, reject) {
+          var xhr = new XMLHttpRequest();
+          xhr.open('POST', 'api.php', true);
+          xhr.timeout = 300000;
+          xhr.onload = function () {
+            try { resolve(JSON.parse(xhr.responseText)); }
+            catch (e) { reject(e); }
+          };
+          xhr.onerror = function () { reject(new Error('Ошибка сети')); };
+          xhr.ontimeout = function () { reject(new Error('Таймаут')); };
+          xhr.send(formData);
+        });
+
+        var count = 0;
+        if (type === 'analogs' && resp.results) {
+          count = resp.results.length;
+          allResults = allResults.concat(resp.results);
+        } else if (type === 'card' && resp.products) {
+          count = resp.products.length;
+          allResults = allResults.concat(resp.products);
+        } else if (type === 'applicability' && resp.rows) {
+          count = resp.rows.length;
+          allResults = allResults.concat(resp.rows);
+        }
+
+        var status = count > 0 ? count + ' шт.' : 'нет';
+        if (ocrEl) {
+          if (ocrEl.textContent === 'Загрузите Excel-файл для отображения содержимого.') ocrEl.textContent = '';
+          var line = document.createElement('div');
+          line.textContent = (i + 1) + '. ' + article + ' → ' + status;
+          line.style.color = count > 0 ? '#1a73e8' : '#999';
+          ocrEl.appendChild(line);
+          if (resp.warning) {
+            var warnLine = document.createElement('div');
+            warnLine.textContent = '  ⚠ ' + resp.warning;
+            warnLine.style.color = '#d93025';
+            warnLine.style.fontStyle = 'italic';
+            ocrEl.appendChild(warnLine);
+          }
+          ocrEl.scrollTop = ocrEl.scrollHeight;
         }
       } catch (e) {
-        log('Ошибка разбора ответа: ' + e.message, 'error');
+        if (ocrEl) {
+          if (ocrEl.textContent === 'Загрузите Excel-файл для отображения содержимого.') ocrEl.textContent = '';
+          var errLine = document.createElement('div');
+          errLine.textContent = (i + 1) + '. ' + article + ' → ошибка: ' + e.message;
+          errLine.style.color = '#d93025';
+          ocrEl.appendChild(errLine);
+          ocrEl.scrollTop = ocrEl.scrollHeight;
+        }
       }
-      state.parsing = false;
-      setProcessing(false);
-      enableButtons(true);
-    };
-    xhr.onerror = function () { log('Ошибка сети', 'error'); };
-    xhr.ontimeout = function () { log('Таймаут (10 мин)', 'error'); };
-    xhr.send(formData);
+
+      if (i < articles.length - 1) {
+        await new Promise(function (r) { setTimeout(r, 1000); });
+      }
+    }
+
+    state.parsing = false;
+    setProcessing(false);
+    setStage('parse', 'done');
+    setStage('done', 'done');
+    enableButtons(true);
+
+    if (type === 'analogs') {
+      if (allResults.length) {
+        state.parseResults = allResults;
+        var headers = ['№', 'Артикул', 'Бренд', 'Артикул аналога', 'Бренд аналога'];
+        var rows = allResults.map(function (r, i) {
+          return [i + 1, r.article, r.brand, r.oem_article, r.oem_brand];
+        });
+        renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
+        showCenterTable('kpTable');
+        log('Аналоги: найдено ' + allResults.length + ' из ' + articles.length, 'success');
+      } else { log('Аналоги не найдены', 'error'); }
+    } else if (type === 'card') {
+      if (allResults.length) {
+        if (site === 'goodwill') {
+          renderGwCard(allResults);
+        }
+        log('Карточки получены: ' + allResults.length + ' из ' + articles.length, 'success');
+      } else { log('Карточки не найдены', 'error'); }
+    } else if (type === 'applicability') {
+      if (allResults.length) {
+        log('Применяемость: ' + allResults.length + ' записей для ' + articles.length + ' артикулов', 'success');
+      } else { log('Применяемость не найдена', 'error'); }
+    }
+    renderPreview();
+  }
+
+  function masumaFetch(task) {
+    return new Promise(function (resolve, reject) {
+      var fd = new FormData();
+      fd.append('action', 'masuma_parse_html');
+      fd.append('task', task);
+      fd.append('html', state.htmlContent || '');
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', 'api.php', true);
+      xhr.timeout = 60000;
+      xhr.onload = function () {
+        try {
+          var r = JSON.parse(xhr.responseText);
+          if (r.ok) resolve(r); else reject(new Error(r.error || 'пустой ответ'));
+        } catch (e) { reject(e); }
+      };
+      xhr.onerror = function () { reject(new Error('Ошибка сети')); };
+      xhr.ontimeout = function () { reject(new Error('Таймаут запроса')); };
+      xhr.send(fd);
+    });
+  }
+
+  async function runMasumaTask(type) {
+    state.parsing = true;
+    enableButtons(false);
+    setStage('upload', 'done');
+    setStage('read', 'done');
+    setStage('parse', 'active');
+    setProcessing(true);
+    try {
+      if (type === 'applicability') {
+        var applic = await masumaFetch('applicability');
+        state.masumaApplicability = applic.applicability || [];
+        renderMasumaApplicability(state.masumaApplicability);
+        log('Применяемость: ' + state.masumaApplicability.length + ' бренд(ов)', 'success');
+      } else {
+        var card = await masumaFetch('card');
+        state.masumaProduct = {
+          article: card.article, brand: card.brand, name: card.name,
+          photo: card.photo, characteristics: card.characteristics, scheme: card.scheme
+        };
+        var analogs = [];
+        if (type === 'analogs') {
+          var a = await masumaFetch('analogs');
+          analogs = a.results || [];
+        }
+        renderMasumaTable(state.masumaProduct, analogs, type);
+        var label = GW_LABELS[type] || type;
+        log(label + ': ' + (type === 'analogs' ? analogs.length + ' аналог(ов)' : 'карточка товара') + ' для ' + card.article, 'success');
+      }
+      setStage('parse', 'done');
+      setStage('done', 'done');
+    } catch (e) {
+      setStage('parse', 'error');
+      log('Ошибка парсинга masuma: ' + e.message, 'error');
+    }
+    state.parsing = false;
+    setProcessing(false);
+    enableButtons(true);
+  }
+
+  function renderMasumaTable(product, analogs, type) {
+    var applic = document.getElementById('kpMasumaApplicability');
+    if (applic && (!state.masumaApplicability || !state.masumaApplicability.length)) applic.hidden = true;
+
+    var headers, rows = [];
+    if (type === 'analogs') {
+      headers = ['№', 'Артикул', 'Бренд', 'Артикул аналога', 'Бренд аналога'];
+      analogs.forEach(function (r, i) {
+        rows.push([i + 1, product.article, product.brand, r.oem_article || '', r.oem_brand || '']);
+      });
+      if (rows.length === 0) rows.push([1, product.article, product.brand, '', '']);
+    } else {
+      headers = ['№', 'Артикул', 'Бренд', 'Наименование', 'Характеристики', 'Показать на схеме', 'Артикул аналога', 'Бренд аналога'];
+      var schemeCell = product.scheme ? { url: product.scheme, text: 'Схема' } : '';
+      if (analogs.length === 0) {
+        rows.push([1, product.article, product.brand, product.name, product.characteristics || '', schemeCell, '', '']);
+      } else {
+        analogs.forEach(function (r, i) {
+          rows.push([i + 1, product.article, product.brand, product.name, product.characteristics || '', schemeCell, r.oem_article || '', r.oem_brand || '']);
+        });
+      }
+    }
+    renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
+    showCenterTable('kpTable');
+    if (type === 'card') {
+      state.parseResults = [{ brand: product.brand, article: product.article, name: product.name, oem_article: '', oem_brand: '' }];
+    } else {
+      state.parseResults = analogs.map(function (r) {
+        return { brand: product.brand, article: product.article, name: product.name, oem_article: r.oem_article, oem_brand: r.oem_brand };
+      });
+    }
+  }
+
+  function renderMasumaApplicability(data) {
+    var el = document.getElementById('kpMasumaApplicability');
+    if (!el) return;
+    el.innerHTML = '';
+    if (!data || !data.length) { el.hidden = true; return; }
+    el.hidden = false;
+    var h = document.createElement('h3');
+    h.textContent = 'Применяемость';
+    el.appendChild(h);
+    data.forEach(function (brandBlock) {
+      var bh = document.createElement('h4');
+      bh.className = 'kp-applic-brand';
+      bh.textContent = brandBlock.brand;
+      el.appendChild(bh);
+      (brandBlock.models || []).forEach(function (model) {
+        var mh = document.createElement('div');
+        mh.className = 'kp-applic-model';
+        mh.textContent = model.model + ' (' + (model.rows ? model.rows.length : 0) + ' конф.)';
+        el.appendChild(mh);
+        var table = document.createElement('table');
+        table.className = 'kp-table kp-table--applic';
+        var thead = document.createElement('thead');
+        var htr = document.createElement('tr');
+        ['Кузов / объём', 'Период', 'Конфигурация'].forEach(function (t) {
+          var th = document.createElement('th'); th.textContent = t; htr.appendChild(th);
+        });
+        thead.appendChild(htr); table.appendChild(thead);
+        var tbody = document.createElement('tbody');
+        (model.rows || []).forEach(function (row) {
+          var tr = document.createElement('tr');
+          [row.body, row.period, row.config].forEach(function (v) {
+            var td = document.createElement('td'); td.textContent = v || ''; tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        el.appendChild(table);
+      });
+    });
   }
 
   function initSiteMenu() {
@@ -1950,15 +2364,18 @@
     if (!menu) return;
 
     var analogsItem = menu.querySelector('[data-gw="analogs"]');
+    var cardItem = menu.querySelector('[data-gw="card"]');
     var applicabilityItem = menu.querySelector('[data-gw="applicability"]');
-    var BTN_IDS = { goodwill: 'kpiParserGoodwill', hola: 'kpiParserHola', ween: 'kpiParserWeen', lynx: 'kpiParserLynx', afilter: 'kpiParserAfilter', dzaf: 'kpiParserDzaf' };
-    var HAS_ANALOGS = { goodwill: true, lynx: true, afilter: true, dzaf: true };
-    var HAS_APPLICABILITY = { goodwill: true, hola: true, ween: true, lynx: true, afilter: false, dzaf: false };
+    var BTN_IDS = { goodwill: 'kpiParserGoodwill', hola: 'kpiParserHola', ween: 'kpiParserWeen', lynx: 'kpiParserLynx', afilter: 'kpiParserAfilter', dzaf: 'kpiParserDzaf', masuma: 'kpiParserMasuma' };
+    var HAS_ANALOGS = { goodwill: true, lynx: true, afilter: true, dzaf: true, masuma: true };
+    var HAS_CARD = { goodwill: true, hola: true, ween: true, lynx: true, afilter: true, dzaf: true, masuma: true };
+    var HAS_APPLICABILITY = { goodwill: true, hola: true, ween: true, lynx: true, afilter: false, dzaf: false, masuma: true };
 
     function openMenu(e, site) {
       e.preventDefault();
       setActiveSite(site);
       if (analogsItem) analogsItem.hidden = !HAS_ANALOGS[site];
+      if (cardItem) cardItem.hidden = !HAS_CARD[site];
       if (applicabilityItem) applicabilityItem.hidden = !HAS_APPLICABILITY[site];
       menu.style.left = e.clientX + 'px';
       menu.style.top = e.clientY + 'px';
@@ -1978,6 +2395,17 @@
         var type = item.getAttribute('data-gw');
         menu.hidden = true;
         state.gwTask = type;
+        if (state.articles.length === 0 && state.rows.length === 0) {
+          var manualEl = document.getElementById('kpManualArticles');
+          if (manualEl && manualEl.value.trim()) {
+            state.articles = manualEl.value.split(/[\n,]+/).map(function(s){ return s.trim(); }).filter(function(s){ return s.length >= 2; });
+            var seenArt = {}; state.articles = state.articles.filter(function(a){ var k=a.toUpperCase(); if(seenArt[k])return false; seenArt[k]=true; return true; });
+          }
+        }
+        if (state.articles.length > 0) {
+          enableButtons(true);
+          updateKpi('lines', state.articles.length);
+        }
         var siteLabel = state.activeSite === 'goodwill' ? 'GoodWill' : state.activeSite.toUpperCase();
         log(siteLabel + ': выбран режим «' + (GW_LABELS[type] || type) + '». Нажмите «Запустить парсинг» для запуска.', 'success');
       });
@@ -1998,6 +2426,24 @@
     if (gwCopy) gwCopy.addEventListener('click', copyGwCard);
   }
 
+  function initShowAllToggle() {
+    var cb = document.getElementById('kpShowAll');
+    if (!cb) return;
+    cb.checked = true;
+    state.showAll = true;
+    cb.addEventListener('change', function () {
+      state.showAll = cb.checked;
+      if (state.rows.length > 0 && state.mode === MODE_PARSING) {
+        state.articles = extractArticles();
+        renderParsingTable();
+        renderPreview();
+        updateKpi('lines', state.articles.length);
+        updateKpi('found', state.articles.length);
+        enableButtons(state.articles.length > 0);
+      }
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     var hidden = document.getElementById('activeSite');
     if (hidden && hidden.value) state.activeSite = hidden.value;
@@ -2007,6 +2453,7 @@
     initModeToggle();
     initSiteMenu();
     initUgaModal();
+    initShowAllToggle();
     setMode(MODE_PARSING);
     log('\u0421\u0438\u0441\u0442\u0435\u043c\u0430 \u0433\u043e\u0442\u043e\u0432\u0430. \u0420\u0435\u0436\u0438\u043c: \u041f\u0430\u0440\u0441\u0438\u043d\u0433.', 'success');
   });

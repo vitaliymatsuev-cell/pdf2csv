@@ -41,6 +41,12 @@ define('SITES', json_encode([
         'url_pattern' => '',
         'brand' => 'ДЗАФ',
         'parser_class' => ''
+    ],
+    'masuma' => [
+        'name' => 'Masuma (masuma.ru)',
+        'url_pattern' => 'https://masuma.ru/search?query=%s',
+        'brand' => 'MASUMA',
+        'parser_class' => 'MasumaParser'
     ]
 ]));
 

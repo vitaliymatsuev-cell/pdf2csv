@@ -1,3 +1,6 @@
 uploads/
 parsers/abcp_cache/
 project.sublime-workspace
+php_error.log
+test_cookies.txt
+samples_heic/
