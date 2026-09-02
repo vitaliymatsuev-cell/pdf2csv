@@ -224,6 +224,26 @@ class MasumaParser implements ParserInterface {
         return $results;
     }
 
+    public function extractOems(string $html): array {
+        $oems = [];
+        $seen = [];
+        $pattern = '/<a[^>]*title="([^"]*)"[^>]*href="[^"]*\/oem\/[^"]*"[^>]*>([^<]*)<\/a>/i';
+        if (preg_match_all($pattern, $html, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $m) {
+                $title = trim($m[1]);
+                $oemArticle = trim($m[2]);
+                if ($oemArticle === '') continue;
+                $brand = $this->extractBrandFromTitle($title);
+                $brand = self::normalizeBrand($brand);
+                $key = $brand . '|' . $oemArticle;
+                if (isset($seen[$key])) continue;
+                $seen[$key] = true;
+                $oems[] = ['oem_brand' => $brand, 'oem_article' => $oemArticle];
+            }
+        }
+        return $oems;
+    }
+
     private static $cyrillicToLatin = [
         'ХЁНДАЙ'  => 'HYUNDAI', 'ХЕНДАЙ'   => 'HYUNDAI',
         'КИА'     => 'KIA',

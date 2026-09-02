@@ -61,7 +61,7 @@
     parsing: false
   };
 
-  var GW_SITES = ['goodwill', 'hola', 'ween', 'lynx', 'afilter', 'dzaf', 'masuma'];
+  var GW_SITES = ['goodwill', 'hola', 'ween', 'lynx', 'afilter', 'dzaf', 'masuma', 'hengst'];
   var GW_TASKS = {
     goodwill: ['analogs', 'card', 'applicability'],
     hola:     ['card', 'applicability'],
@@ -69,9 +69,10 @@
     lynx:     ['analogs', 'card', 'applicability'],
     afilter:  ['analogs', 'card'],
     dzaf:     ['analogs', 'card'],
-    masuma:   ['analogs', 'card', 'applicability']
+    masuma:   ['analogs', 'card', 'applicability'],
+    hengst:   ['analogs', 'card_specs', 'card_params', 'applicability']
   };
-  var GW_LABELS = { analogs: 'Аналоги', card: 'Карточка товара', applicability: 'Применяемость' };
+  var GW_LABELS = { analogs: 'Аналоги', card: 'Карточка товара', card_specs: 'Карточка товара (Технические спецификации)', card_params: 'Карточка товара (Параметры)', applicability: 'Применяемость' };
 
   function log(msg, type) {
     var logEl = document.getElementById('kpLog');
@@ -349,7 +350,7 @@
 
   /* === Article extraction === */
 
-  var BRAND_MAP = { hola: 'HOLA', ween: 'WEEN', goodwill: 'GOODWILL', lynx: 'LYNXAUTO', afilter: 'КОСТРОМСКОЙ ФИЛЬТР', dzaf: 'ДЗАФ', masuma: 'MASUMA' };
+  var BRAND_MAP = { hola: 'HOLA', ween: 'WEEN', goodwill: 'GOODWILL', lynx: 'LYNXAUTO', afilter: 'КОСТРОМСКОЙ ФИЛЬТР', dzaf: 'ДЗАФ', masuma: 'MASUMA', hengst: 'HENGST' };
 
   function extractArticles() {
     var articles = [];
@@ -724,9 +725,9 @@
   function processFile(file) {
     if (!file) return;
     var ext = file.name.split('.').pop().toLowerCase();
-    if (ext !== 'xlsx' && ext !== 'xls' && ext !== 'html' && ext !== 'htm') {
-      log('\u041e\u0448\u0438\u0431\u043a\u0430: \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u0444\u0430\u0439\u043b\u044b .xlsx, .xls \u0438\u043b\u0438 .html', 'error');
-      alert('\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u0444\u0430\u0439\u043b\u044b .xlsx, .xls \u0438\u043b\u0438 .html');
+    if (ext !== 'xlsx' && ext !== 'xls' && ext !== 'html' && ext !== 'htm' && ext !== 'pdf') {
+      log('\u041e\u0448\u0438\u0431\u043a\u0430: \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u0444\u0430\u0439\u043b\u044b .xlsx, .xls, .html \u0438\u043b\u0438 .pdf', 'error');
+      alert('\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u0444\u0430\u0439\u043b\u044b .xlsx, .xls, .html \u0438\u043b\u0438 .pdf');
       return;
     }
     state.file = file;
@@ -744,14 +745,15 @@
       var htmlReader = new FileReader();
       htmlReader.onload = function (ev) {
         var htmlContent = ev.target.result;
+        var site = (/hengst/i.test(htmlContent)) ? 'hengst' : 'masuma';
         var fd = new FormData();
-        fd.append('action', 'masuma_parse_html');
+        fd.append('action', site + '_parse_html');
         fd.append('task', 'preview');
         fd.append('html', htmlContent);
         fd.append('article', file.name.replace(/\.[^.]+$/, ''));
         setStage('upload', 'done');
         setStage('read', 'active');
-        log('\u0417\u0430\u043f\u0440\u043e\u0441 \u043f\u0440\u0435\u0434\u043f\u0440\u043e\u0441\u043c\u043e\u0442\u0440\u0430 masuma HTML...');
+        log('Запрос предпросмотра HTML (' + site + ')...');
         var xhr = new XMLHttpRequest();
         xhr.open('POST', 'api.php', true);
         xhr.timeout = 30000;
@@ -769,7 +771,7 @@
               state.masumaApplicability = [];
               var applicEl = document.getElementById('kpMasumaApplicability');
               if (applicEl) { applicEl.innerHTML = ''; applicEl.hidden = true; }
-              setActiveSite('masuma');
+              setActiveSite(site);
               showParseResults([{ brand: resp.brand, article: resp.article, name: resp.name }]);
               updateKpi('found', 1);
               enableButtons(true);
@@ -788,6 +790,11 @@
         xhr.send(fd);
       };
       htmlReader.readAsText(file);
+      return;
+    }
+
+    if (fileExt === 'pdf') {
+      convertPdfToCsv(file);
       return;
     }
 
@@ -1291,6 +1298,86 @@
     }
     XLSX.writeFile(wb, fileName);
     log('\u0424\u0430\u0439\u043b \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d: ' + fileName, 'success');
+  }
+
+  function convertPdfToCsv(file) {
+    setStage('upload', 'done');
+    setStage('read', 'active');
+    log('\u041e\u0442\u043f\u0440\u0430\u0432\u043a\u0430 PDF \u043d\u0430 \u043a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u044e: ' + file.name);
+    var fd = new FormData();
+    fd.append('action', 'pdf_convert');
+    fd.append('file', file);
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', 'api.php', true);
+    xhr.timeout = 60000;
+    xhr.onload = function () {
+      try {
+        var resp = JSON.parse(xhr.responseText);
+        setStage('read', 'done');
+        setStage('parse', 'done');
+        setStage('done', 'done');
+        setProcessing(false);
+        if (resp.ok && resp.value !== undefined) {
+          state.masumaProduct = null;
+          state.masumaApplicability = [];
+          var applicEl = document.getElementById('kpMasumaApplicability');
+          if (applicEl) { applicEl.innerHTML = ''; applicEl.hidden = true; }
+          renderPdfCsvResult(resp);
+          enableButtons(true);
+          log('\u041a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u044f \u0433\u043e\u0442\u043e\u0432\u0430: DataMatrix\u2011\u043a\u043e\u0434 ' + (resp.size || '') + ' \u0440\u0430\u0441\u043f\u043e\u0437\u043d\u0430\u043d.', 'success');
+        } else {
+          log('\u041e\u0448\u0438\u0431\u043a\u0430 \u043a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u0438 PDF: ' + (resp.error || '\u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445'), 'error');
+        }
+      } catch (e) {
+        setStage('read', 'error');
+        setProcessing(false);
+        log('\u041e\u0448\u0438\u0431\u043a\u0430 \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0438 PDF: ' + e.message, 'error');
+      }
+    };
+    xhr.onerror = function () { setProcessing(false); setStage('read', 'error'); log('\u041e\u0448\u0438\u0431\u043a\u0430 \u0441\u0435\u0442\u0438', 'error'); };
+    xhr.ontimeout = function () { setProcessing(false); log('\u0422\u0430\u0439\u043c\u0430\u0443\u0442 \u043a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u0438 PDF', 'error'); };
+    xhr.send(fd);
+  }
+
+  function renderPdfCsvResult(resp) {
+    var headers = ['\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 DataMatrix', '\u0420\u0430\u0437\u043c\u0435\u0440 \u043a\u043e\u0434\u0430'];
+    var rows = [[escapeCsvCell(resp.value), resp.size || '']];
+    renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
+    showCenterTable('kpTable');
+    var saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'kp-btn kp-btn--secondary';
+    saveBtn.textContent = '\u0421\u043a\u0430\u0447\u0430\u0442\u044c ' + resp.filename;
+    saveBtn.style.marginTop = '10px';
+    saveBtn.addEventListener('click', function () { downloadCsv(resp.value, resp.filename); });
+    var empty = document.getElementById('kpEmpty');
+    if (empty) empty.hidden = true;
+    var wrap = document.getElementById('kpTable');
+    if (wrap && wrap.parentNode) {
+      var existing = wrap.parentNode.querySelector('.kp-pdf-save');
+      if (existing) existing.remove();
+      saveBtn.classList.add('kp-pdf-save');
+      wrap.parentNode.appendChild(saveBtn);
+    }
+    state.parseResults = [];
+  }
+
+  function escapeCsvCell(v) {
+    var s = String(v == null ? '' : v);
+    if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function downloadCsv(text, filename) {
+    var blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(a.href);
+    log('\u0424\u0430\u0439\u043b \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d: ' + filename, 'success');
   }
 
   function saveMonitoringExcel() {
@@ -2098,15 +2185,15 @@
         var seen = {}; articles = articles.filter(function(a){ var k=a.toUpperCase(); if(seen[k])return false; seen[k]=true; return true; });
       }
     }
-    if (site === 'masuma') {
+    if (site === 'masuma' || site === 'hengst') {
       if (!state.htmlContent) {
-        log('Сначала импортируйте HTML-файл masuma (перетащите файл в зону загрузки)', 'error');
+        log('Сначала импортируйте HTML-файл ' + (site === 'hengst' ? 'Hengst' : 'Masuma') + ' (перетащите файл в зону загрузки)', 'error');
         state.parsing = false;
         setProcessing(false);
         enableButtons(true);
         return;
       }
-      await runMasumaTask(type || 'analogs');
+      await runHtmlTask(site, type || 'analogs');
       return;
     }
     state.parsing = true;
@@ -2225,10 +2312,10 @@
     renderPreview();
   }
 
-  function masumaFetch(task) {
+  function htmlFetch(site, task) {
     return new Promise(function (resolve, reject) {
       var fd = new FormData();
-      fd.append('action', 'masuma_parse_html');
+      fd.append('action', site + '_parse_html');
       fd.append('task', task);
       fd.append('html', state.htmlContent || '');
       var xhr = new XMLHttpRequest();
@@ -2246,7 +2333,7 @@
     });
   }
 
-  async function runMasumaTask(type) {
+  async function runHtmlTask(site, type) {
     state.parsing = true;
     enableButtons(false);
     setStage('upload', 'done');
@@ -2255,22 +2342,27 @@
     setProcessing(true);
     try {
       if (type === 'applicability') {
-        var applic = await masumaFetch('applicability');
+        var applic = await htmlFetch(site, 'applicability');
         state.masumaApplicability = applic.applicability || [];
-        renderMasumaApplicability(state.masumaApplicability);
+        renderHtmlApplicability(state.masumaApplicability);
         log('Применяемость: ' + state.masumaApplicability.length + ' бренд(ов)', 'success');
+      } else if (type === 'card_specs' || type === 'card_params') {
+        var cardData = await htmlFetch(site, type);
+        renderHtmlCardView(cardData, type);
+        var label = GW_LABELS[type] || type;
+        log(label + ': ' + (cardData.items ? cardData.items.length : 0) + ' парам.(ов) для ' + cardData.article, 'success');
       } else {
-        var card = await masumaFetch('card');
+        var card = await htmlFetch(site, 'card');
         state.masumaProduct = {
           article: card.article, brand: card.brand, name: card.name,
           photo: card.photo, characteristics: card.characteristics, scheme: card.scheme
         };
         var analogs = [];
         if (type === 'analogs') {
-          var a = await masumaFetch('analogs');
+          var a = await htmlFetch(site, 'analogs');
           analogs = a.results || [];
         }
-        renderMasumaTable(state.masumaProduct, analogs, type);
+        renderHtmlTable(state.masumaProduct, analogs, type);
         var label = GW_LABELS[type] || type;
         log(label + ': ' + (type === 'analogs' ? analogs.length + ' аналог(ов)' : 'карточка товара') + ' для ' + card.article, 'success');
       }
@@ -2278,20 +2370,20 @@
       setStage('done', 'done');
     } catch (e) {
       setStage('parse', 'error');
-      log('Ошибка парсинга masuma: ' + e.message, 'error');
+      log('Ошибка парсинга ' + site + ': ' + e.message, 'error');
     }
     state.parsing = false;
     setProcessing(false);
     enableButtons(true);
   }
 
-  function renderMasumaTable(product, analogs, type) {
+  function renderHtmlTable(product, analogs, type) {
     var applic = document.getElementById('kpMasumaApplicability');
     if (applic && (!state.masumaApplicability || !state.masumaApplicability.length)) applic.hidden = true;
 
     var headers, rows = [];
     if (type === 'analogs') {
-      headers = ['№', 'Артикул', 'Бренд', 'Артикул аналога', 'Бренд аналога'];
+      headers = ['№', 'Артикул', 'Бренд', 'Оригинальный номер', 'Производитель'];
       analogs.forEach(function (r, i) {
         rows.push([i + 1, product.article, product.brand, r.oem_article || '', r.oem_brand || '']);
       });
@@ -2318,7 +2410,26 @@
     }
   }
 
-  function renderMasumaApplicability(data) {
+  function renderHtmlCardView(data, type) {
+    var applic = document.getElementById('kpMasumaApplicability');
+    if (applic && (!state.masumaApplicability || !state.masumaApplicability.length)) applic.hidden = true;
+
+    var headers = ['№', 'Артикул', 'Бренд'];
+    var row = [1, data.article, data.brand];
+    (data.items || []).forEach(function (it) {
+      headers.push(it.label);
+      row.push(it.value);
+    });
+    if (type === 'card_specs') {
+      headers.push('Фото');
+      row.push(data.photo ? { url: data.photo, text: data.photo } : '');
+    }
+    renderGenericTable(headers, [row], { tableId: 'kpTable', tbodyId: 'kpTableBody' });
+    showCenterTable('kpTable');
+    state.parseResults = [{ brand: data.brand, article: data.article, name: data.name, oem_article: '', oem_brand: '' }];
+  }
+
+  function renderHtmlApplicability(data) {
     var el = document.getElementById('kpMasumaApplicability');
     if (!el) return;
     el.innerHTML = '';
@@ -2363,20 +2474,15 @@
     var menu = document.getElementById('kpGwMenu');
     if (!menu) return;
 
-    var analogsItem = menu.querySelector('[data-gw="analogs"]');
-    var cardItem = menu.querySelector('[data-gw="card"]');
-    var applicabilityItem = menu.querySelector('[data-gw="applicability"]');
-    var BTN_IDS = { goodwill: 'kpiParserGoodwill', hola: 'kpiParserHola', ween: 'kpiParserWeen', lynx: 'kpiParserLynx', afilter: 'kpiParserAfilter', dzaf: 'kpiParserDzaf', masuma: 'kpiParserMasuma' };
-    var HAS_ANALOGS = { goodwill: true, lynx: true, afilter: true, dzaf: true, masuma: true };
-    var HAS_CARD = { goodwill: true, hola: true, ween: true, lynx: true, afilter: true, dzaf: true, masuma: true };
-    var HAS_APPLICABILITY = { goodwill: true, hola: true, ween: true, lynx: true, afilter: false, dzaf: false, masuma: true };
+    var BTN_IDS = { goodwill: 'kpiParserGoodwill', hola: 'kpiParserHola', ween: 'kpiParserWeen', lynx: 'kpiParserLynx', afilter: 'kpiParserAfilter', dzaf: 'kpiParserDzaf', masuma: 'kpiParserMasuma', hengst: 'kpiParserHengst' };
 
     function openMenu(e, site) {
       e.preventDefault();
       setActiveSite(site);
-      if (analogsItem) analogsItem.hidden = !HAS_ANALOGS[site];
-      if (cardItem) cardItem.hidden = !HAS_CARD[site];
-      if (applicabilityItem) applicabilityItem.hidden = !HAS_APPLICABILITY[site];
+      var allowed = GW_TASKS[site] || [];
+      menu.querySelectorAll('.kp-gw-menu-item').forEach(function (item) {
+        item.hidden = allowed.indexOf(item.getAttribute('data-gw')) < 0;
+      });
       menu.style.left = e.clientX + 'px';
       menu.style.top = e.clientY + 'px';
       menu.hidden = false;

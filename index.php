@@ -77,6 +77,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     <div class="kp-kpi kp-kpi--parser" data-site="masuma" id="kpiParserMasuma" title="Masuma">
       <img class="kp-kpi-icon" src="img/ico_masuma.png" alt="Masuma">
     </div>
+    <div class="kp-kpi kp-kpi--parser" data-site="hengst" id="kpiParserHengst" title="Hengst">
+      <img class="kp-kpi-icon" src="img/ico_hengst.png" alt="Hengst">
+    </div>
   </section>
 
   <div class="kp-grid">
@@ -85,9 +88,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       <div class="kp-panel-head"><h2>Документ</h2></div>
 
       <div class="kp-dropzone" id="kpDropzone" tabindex="0">
-        <input type="file" id="kpFileInput" class="kp-file-input" accept=".xlsx,.xls,.html,.htm">
-        <p class="kp-drop-title">Перетащите Excel или HTML сюда</p>
-        <p class="kp-drop-hint">Только .xlsx / .xls / .html &#183; до 10 МБ</p>
+        <input type="file" id="kpFileInput" class="kp-file-input" accept=".xlsx,.xls,.html,.htm,.pdf">
+        <p class="kp-drop-title">Перетащите Excel, HTML или PDF сюда</p>
+        <p class="kp-drop-hint">Только .xlsx / .xls / .html / .pdf &#183; до 10 МБ</p>
         <button type="button" class="kp-btn kp-btn--secondary" id="kpPickBtn">Выбрать файл</button>
       </div>
 
@@ -222,7 +225,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 <!-- Контекстное меню: Парсер GoodWill (ПКМ по кнопке бренда) -->
 <div class="kp-gw-menu" id="kpGwMenu" hidden>
   <button type="button" class="kp-gw-menu-item" data-gw="analogs">Аналоги</button>
-  <button type="button" class="kp-gw-menu-item" data-gw="card">Карточка товара (Об этом товаре / Размеры / Описание)</button>
+  <button type="button" class="kp-gw-menu-item" data-gw="card">Карточка товара</button>
+  <button type="button" class="kp-gw-menu-item" data-gw="card_specs">Карточка товара (Технические спецификации)</button>
+  <button type="button" class="kp-gw-menu-item" data-gw="card_params">Карточка товара (Параметры)</button>
   <button type="button" class="kp-gw-menu-item" data-gw="applicability">Применяемость к автомобилям</button>
 </div>
 

@@ -34,6 +34,91 @@ function sendJson($data) {
     exit;
 }
 
+function handleHtmlParse(string $parserName) {
+    $html = $_POST['html'] ?? '';
+    $task = $_POST['task'] ?? 'analogs';
+    if (empty($html)) {
+        return ['ok' => false, 'error' => 'HTML-контент пуст'];
+    }
+    $parser = createParser($parserName);
+    if (!$parser) {
+        return ['ok' => false, 'error' => 'Парсер ' . $parserName . ' не создан'];
+    }
+
+    $article = $parser->extractArticle($html);
+    $name    = $parser->extractProductName($html, $article);
+    $brand   = $parser->getBrand();
+
+    if ($task === 'preview') {
+        return ['ok' => true, 'article' => $article, 'brand' => $brand, 'name' => $name];
+    }
+
+    if ($task === 'card') {
+        return [
+            'ok'             => true,
+            'article'        => $article,
+            'brand'          => $brand,
+            'name'           => $name,
+            'photo'          => $parser->extractPhoto($html),
+            'characteristics'=> $parser->extractCharacteristics($html),
+            'scheme'         => $parser->extractScheme($html),
+        ];
+    }
+
+    if ($task === 'card_specs') {
+        return [
+            'ok'    => true,
+            'article' => $article,
+            'brand' => $brand,
+            'name'  => $name,
+            'photo' => $parser->extractPhoto($html),
+            'items' => method_exists($parser, 'extractSpecs') ? $parser->extractSpecs($html) : [],
+        ];
+    }
+
+    if ($task === 'card_params') {
+        return [
+            'ok'    => true,
+            'article' => $article,
+            'brand' => $brand,
+            'name'  => $name,
+            'items' => method_exists($parser, 'extractParams') ? $parser->extractParams($html) : [],
+        ];
+    }
+
+    if ($task === 'applicability') {
+        return [
+            'ok'             => true,
+            'article'        => $article,
+            'brand'          => $brand,
+            'name'           => $name,
+            'applicability'  => $parser->extractApplicability($html),
+        ];
+    }
+
+    $results = [];
+    $seen = [];
+    foreach ($parser->extractOems($html) as $oem) {
+        $key = $oem['oem_brand'] . '|' . $oem['oem_article'];
+        if (isset($seen[$key])) continue;
+        $seen[$key] = true;
+        $results[] = [
+            'brand'       => $brand,
+            'article'     => $article,
+            'name'        => $name,
+            'oem_brand'   => $oem['oem_brand'],
+            'oem_article' => $oem['oem_article'],
+        ];
+    }
+    return [
+        'ok'      => true,
+        'total'   => 1,
+        'found'   => count($results),
+        'errors'  => empty($results) ? 1 : 0,
+        'results' => $results,
+    ];
+}
+
 switch ($action) {
 
     case 'parse':
@@ -691,83 +776,10 @@ switch ($action) {
         sendJson(['ok' => false, 'error' => 'Действие не поддерживается для Masuma']);
 
     case 'masuma_parse_html':
+    case 'hengst_parse_html':
         require_once __DIR__ . '/class.parser.php';
-
-        $html = $_POST['html'] ?? '';
-        $task = $_POST['task'] ?? 'analogs';
-        if (empty($html)) {
-            sendJson(['ok' => false, 'error' => 'HTML-контент пуст']);
-        }
-        $parser = createParser('masuma');
-        if (!$parser) {
-            sendJson(['ok' => false, 'error' => 'Парсер Masuma не создан']);
-        }
-
-        $article = $parser->extractArticle($html);
-        $name    = $parser->extractProductName($html, $article);
-        $brand   = 'MASUMA';
-
-        if ($task === 'preview') {
-            sendJson([
-                'ok'      => true,
-                'article' => $article,
-                'brand'   => $brand,
-                'name'    => $name,
-            ]);
-        }
-
-        if ($task === 'card') {
-            sendJson([
-                'ok'             => true,
-                'article'        => $article,
-                'brand'          => $brand,
-                'name'           => $name,
-                'photo'          => $parser->extractPhoto($html),
-                'characteristics'=> $parser->extractCharacteristics($html),
-                'scheme'         => $parser->extractScheme($html),
-            ]);
-        }
-
-        if ($task === 'applicability') {
-            sendJson([
-                'ok'             => true,
-                'article'        => $article,
-                'brand'          => $brand,
-                'name'           => $name,
-                'applicability'  => $parser->extractApplicability($html),
-            ]);
-        }
-
-        // default: analogs
-        $results = [];
-        $seen = [];
-        $pattern = '/<a[^>]*title="([^"]*)"[^>]*href="[^"]*\/oem\/[^"]*"[^>]*>([^<]*)<\/a>/i';
-        if (preg_match_all($pattern, $html, $matches, PREG_SET_ORDER)) {
-            foreach ($matches as $m) {
-                $title = trim($m[1]);
-                $oemArticle = trim($m[2]);
-                if ($oemArticle === '') continue;
-                $oBrand = $parser->extractBrandFromTitle($title);
-                $oBrand = MasumaParser::normalizeBrand($oBrand);
-                $key = $oBrand . '|' . $oemArticle;
-                if (isset($seen[$key])) continue;
-                $seen[$key] = true;
-                $results[] = [
-                    'brand'       => $brand,
-                    'article'     => $article,
-                    'name'        => $name,
-                    'oem_brand'   => $oBrand,
-                    'oem_article' => $oemArticle,
-                ];
-            }
-        }
-        sendJson([
-            'ok'      => true,
-            'total'   => 1,
-            'found'   => count($results),
-            'errors'  => empty($results) ? 1 : 0,
-            'results' => $results,
-        ]);
+        $site = ($action === 'hengst_parse_html') ? 'hengst' : 'masuma';
+        sendJson(handleHtmlParse($site));
 
     case 'masuma_parse_url':
         require_once __DIR__ . '/class.parser.php';
@@ -836,6 +848,61 @@ switch ($action) {
             'found'   => count($results),
             'errors'  => empty($results) ? 1 : 0,
             'results' => $results,
+        ]);
+
+    case 'pdf_convert':
+        if (empty($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            sendJson(['ok' => false, 'error' => 'Файл не загружен']);
+        }
+        $tmpName = $_FILES['file']['tmp_name'];
+        $origName = basename($_FILES['file']['name']);
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+        if ($ext !== 'pdf') {
+            sendJson(['ok' => false, 'error' => 'Поддерживаются только .pdf файлы']);
+        }
+
+        $uploadsDir = __DIR__ . '/uploads';
+        if (!is_dir($uploadsDir)) {
+            @mkdir($uploadsDir, 0777, true);
+        }
+        $uniq = md5(uniqid('', true));
+        $savedPdf = $uploadsDir . '/' . $uniq . '_' . preg_replace('/[^\w.\-]/u', '_', $origName);
+        if (!move_uploaded_file($tmpName, $savedPdf)) {
+            sendJson(['ok' => false, 'error' => 'Не удалось сохранить PDF на сервер']);
+        }
+
+        $pyScript = __DIR__ . '/converters/pdf_datamatrix_decode.py';
+        $cmd = escapeshellarg(PYTHON_BIN)
+            . ' ' . escapeshellarg($pyScript)
+            . ' ' . escapeshellarg($savedPdf)
+            . ' 2>&1';
+        $output = shell_exec($cmd);
+        if ($output === null || $output === false || trim($output) === '') {
+            sendJson(['ok' => false, 'error' => 'Python не запустился (проверьте PYTHON_BIN)']);
+        }
+
+        $resp = json_decode(trim($output), true);
+        if (!is_array($resp)) {
+            sendJson(['ok' => false, 'error' => 'Некорректный ответ конвертера']);
+        }
+        if (empty($resp['ok'])) {
+            sendJson(['ok' => false, 'error' => $resp['error'] ?? 'Не удалось декодировать DataMatrix']);
+        }
+
+        $value = (string)($resp['value'] ?? '');
+        $csvBase = preg_replace('/\.pdf$/i', '', $origName) . '.csv';
+        $csvPath = $uploadsDir . '/' . $uniq . '_' . $csvBase;
+        $gs = chr(0x1D);
+        $csvContent = $value;
+        file_put_contents($csvPath, $csvContent);
+        @unlink($savedPdf);
+
+        sendJson([
+            'ok'        => true,
+            'value'     => $value,
+            'hasGs'     => strpos($value, $gs) !== false,
+            'size'      => $resp['symbol_size'] ?? '',
+            'filename'  => $csvBase,
         ]);
 
     default:

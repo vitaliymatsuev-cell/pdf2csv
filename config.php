@@ -47,8 +47,17 @@ define('SITES', json_encode([
         'url_pattern' => 'https://masuma.ru/search?query=%s',
         'brand' => 'MASUMA',
         'parser_class' => 'MasumaParser'
+    ],
+    'hengst' => [
+        'name' => 'Hengst (hengst.com)',
+        'url_pattern' => 'https://catalog.hengst.com/ru/online-katalog/produkt/%s/ru/',
+        'brand' => 'HENGST',
+        'parser_class' => 'HengstParser'
     ]
 ]));
+
+// Путь к Python для конвертации PDF
+define('PYTHON_BIN', 'C:\\Users\\user\\AppData\\Local\\Programs\\Python\\Python313\\python.exe');
 
 // Настройки задержек
 define('MIN_DELAY', 3);
