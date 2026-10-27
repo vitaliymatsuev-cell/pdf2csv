@@ -291,7 +291,7 @@ public partial class MainForm : Form
             Padding = new Padding(0)
         };
         fieldsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 27f));
-        fieldsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23f));
+        fieldsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 27f));
         fieldsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 27f));
         fieldsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23f));
         for (int r = 0; r < fieldRows; r++)
@@ -323,7 +323,7 @@ public partial class MainForm : Form
                 };
                 var cb = new ComboBox
                 {
-                    Width = 180,
+                    Width = 150,
                     DropDownStyle = ComboBoxStyle.DropDown,
                     DropDownWidth = 360,
                     Font = new Font("Consolas", 9f),

@@ -58,7 +58,13 @@
     dnrResults: {},
     gwCard: [],
     gwTask: null,
-    parsing: false
+    ncResults: [],
+    ncFilter: '',
+    ncSortCol: -1,
+    ncSortDir: 1,
+    parsing: false,
+    pdfEtaStart: null,
+    pdfEtaProcessed: 0
   };
 
   var GW_SITES = ['goodwill', 'hola', 'ween', 'lynx', 'afilter', 'dzaf', 'masuma', 'hengst'];
@@ -352,6 +358,21 @@
 
   var BRAND_MAP = { hola: 'HOLA', ween: 'WEEN', goodwill: 'GOODWILL', lynx: 'LYNXAUTO', afilter: 'КОСТРОМСКОЙ ФИЛЬТР', dzaf: 'ДЗАФ', masuma: 'MASUMA', hengst: 'HENGST' };
 
+  var SITE_URL_PATTERNS = {
+    hola:   'https://www.hola-auto.ru/production/shock-absorbers/%s/',
+    ween:   'https://ween.ru/product/prof/%s',
+    lynx:   'https://ecatalogue.lynxauto.jp/%s.html',
+    masuma: 'https://masuma.ru/search?query=%s',
+    hengst: 'https://catalog.hengst.com/ru/online-katalog/produkt/%s/ru/'
+  };
+
+  function buildProductUrl(site, article) {
+    if (!site || !article) return '';
+    var pattern = SITE_URL_PATTERNS[site];
+    if (!pattern) return '';
+    return pattern.replace('%s', encodeURIComponent(String(article).trim()));
+  }
+
   function extractArticles() {
     var articles = [];
     var col = state.detectedArticleCol;
@@ -638,7 +659,19 @@
       var tdArt = document.createElement('td');
       tdArt.style.fontWeight = 'bold';
       tdArt.style.color = '#1a73e8';
-      tdArt.textContent = state.detectedArticleCol >= 0 ? (row[state.detectedArticleCol] || '') : '';
+      var artVal = state.detectedArticleCol >= 0 ? (row[state.detectedArticleCol] || '') : '';
+      var artUrl = buildProductUrl(state.activeSite, artVal);
+      if (artUrl) {
+        var aArt = document.createElement('a');
+        aArt.href = artUrl;
+        aArt.target = '_blank';
+        aArt.rel = 'noopener';
+        aArt.textContent = artVal;
+        aArt.title = '\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u043d\u0430 ' + (state.activeSite || '');
+        tdArt.appendChild(aArt);
+      } else {
+        tdArt.textContent = artVal;
+      }
       tr.appendChild(tdArt);
       var tdBrand = document.createElement('td');
       tdBrand.textContent = brandCol >= 0 ? (row[brandCol] || '') : '';
@@ -1106,6 +1139,11 @@
       }
     }
 
+    if (state.activeSite === 'nationalcatalog') {
+      await startNcParse();
+      return;
+    }
+
     state.parsing = true;
     enableButtons(false);
     setStage('upload', 'done');
@@ -1115,7 +1153,6 @@
 
     var allResults = [];
     var ocrEl = document.getElementById('kpOcrPreview');
-
     for (var i = 0; i < state.articles.length; i++) {
       var article = state.articles[i];
       var formData = new FormData();
@@ -1197,6 +1234,428 @@
     renderPreview();
   }
 
+  /* === Национальный каталог === */
+
+  function ncNote(ocr, color, html) {
+    if (!ocr) return;
+    if (ocr.textContent === '\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 Excel-\u0444\u0430\u0439\u043b \u0434\u043b\u044f \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u044f \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u043c\u043e\u0433\u043e.') ocr.textContent = '';
+    var div = document.createElement('div');
+    div.style.color = color || '#333';
+    div.style.margin = '2px 0';
+    if (html instanceof Node) div.appendChild(html);
+    else div.textContent = String(html);
+    ocr.appendChild(div);
+    ocr.scrollTop = ocr.scrollHeight;
+  }
+
+  function ncShowTable() {
+    var table = document.getElementById('kpTableNc');
+    var toolbar = document.getElementById('kpNcToolbar');
+    var empty = document.getElementById('kpEmpty');
+    var parseTable = document.getElementById('kpTable');
+    var gwTable = document.getElementById('kpTableGw');
+    var monTable = document.getElementById('kpTableMonitoring');
+    if (table) table.hidden = false;
+    if (toolbar) toolbar.hidden = false;
+    if (empty) empty.hidden = true;
+    if (parseTable) parseTable.hidden = true;
+    if (gwTable) gwTable.hidden = true;
+    if (monTable) monTable.hidden = true;
+    ncRenderTable();
+  }
+
+  function ncTransposed() {
+    return state.activeSite === 'nationalcatalog' && state.showAll;
+  }
+
+  function ncBuildArticleCell(product) {
+    var td = document.createElement('td');
+    if (product.url) {
+      var a = document.createElement('a');
+      a.href = product.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.textContent = (product.article === undefined || product.article === null) ? '' : String(product.article);
+      a.style.fontWeight = 'bold';
+      a.style.color = '#1a73e8';
+      td.appendChild(a);
+    } else {
+      td.textContent = product.article || '';
+      td.style.fontWeight = 'bold';
+      td.style.color = '#1a73e8';
+    }
+    return td;
+  }
+
+  function ncPlainCell(val) {
+    var td = document.createElement('td');
+    td.textContent = (val === undefined || val === null) ? '' : String(val);
+    return td;
+  }
+
+  function ncBuildCertificateCell(product) {
+    var td = document.createElement('td');
+    var cert = product.certificate;
+    if (cert) {
+      var span = document.createElement('span');
+      span.className = 'kp-nc-cert';
+      span.textContent = String(cert);
+      if (product.certificate_url) {
+        span.title = 'Ctrl+\u041b\u041a\u041c \u2014 \u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043d\u043e\u043c\u0435\u0440 \u0438 \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u0432 \u0440\u0435\u0435\u0441\u0442\u0440\u0435 \u0424\u0421\u0410';
+        span.addEventListener('click', function (e) {
+          if (!e.ctrlKey) return;
+          e.preventDefault();
+          var num = product.certificate_number;
+          if (!num) {
+            num = String(cert).split('|')[0].trim();
+          }
+          var copyText = num;
+          var clipboardApi = !!(navigator.clipboard && navigator.clipboard.writeText);
+          var doCopy = function () {
+            if (clipboardApi) {
+              navigator.clipboard.writeText(copyText).then(function () {
+                log('\u041d\u043e\u043c\u0435\u0440 \u0441\u0435\u0440\u0442\u0438\u0444\u0438\u043a\u0430\u0442\u0430 \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d: ' + copyText, 'success');
+              }).catch(function () {
+                if (fallbackCopy(copyText)) {
+                  log('\u041d\u043e\u043c\u0435\u0440 \u0441\u0435\u0440\u0442\u0438\u0444\u0438\u043a\u0430\u0442\u0430 \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d: ' + copyText, 'success');
+                } else {
+                  log('\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043d\u043e\u043c\u0435\u0440 \u0441\u0435\u0440\u0442\u0438\u0444\u0438\u043a\u0430\u0442\u0430', 'error');
+                }
+              });
+            } else {
+              if (fallbackCopy(copyText)) {
+                log('\u041d\u043e\u043c\u0435\u0440 \u0441\u0435\u0440\u0442\u0438\u0444\u0438\u043a\u0430\u0442\u0430 \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d: ' + copyText, 'success');
+              } else {
+                log('\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043d\u043e\u043c\u0435\u0440 \u0441\u0435\u0440\u0442\u0438\u0444\u0438\u043a\u0430\u0442\u0430', 'error');
+              }
+            }
+          };
+          doCopy();
+          var win = window.open(product.certificate_url, '_blank');
+          if (win) win.opener = null;
+        });
+      }
+      td.appendChild(span);
+    } else {
+      td.textContent = '';
+    }
+    return td;
+  }
+
+  function ncGetRowValue(product, colIndex) {
+    if (colIndex === 0) return '';
+    var field = NC_FIELDS[colIndex - 1];
+    if (!field) return '';
+    return (product[field] === undefined || product[field] === null) ? '' : String(product[field]);
+  }
+
+  function ncMatchesFilter(product) {
+    var f = (state.ncFilter || '').toLowerCase();
+    if (!f) return true;
+    return NC_FIELDS.some(function (field) {
+      var v = product[field];
+      return v !== undefined && v !== null && String(v).toLowerCase().indexOf(f) !== -1;
+    });
+  }
+
+  function ncSortRows(rows) {
+    if (state.ncSortCol <= 0) return rows.slice();
+    var sorted = rows.slice();
+    var col = state.ncSortCol;
+    var dir = state.ncSortDir;
+    sorted.sort(function (a, b) {
+      var va = ncGetRowValue(a, col);
+      var vb = ncGetRowValue(b, col);
+      return va.localeCompare(vb, 'ru', { numeric: true }) * dir;
+    });
+    return sorted;
+  }
+
+  function ncSortClick(colIndex) {
+    if (state.ncSortCol === colIndex) {
+      state.ncSortDir = -state.ncSortDir;
+    } else {
+      state.ncSortCol = colIndex;
+      state.ncSortDir = 1;
+    }
+    ncRenderTable();
+  }
+
+  function ncRenderTable() {
+    var table = document.getElementById('kpTableNc');
+    var thead = table ? table.querySelector('thead') : null;
+    var tbody = document.getElementById('kpTableNcBody');
+    if (!table || !thead || !tbody) return;
+    var rows = state.ncResults || [];
+
+    if (ncTransposed()) {
+      // Транспонированная таблица: строки = поля, колонки = товары
+      var thRow = document.createElement('tr');
+      var thNum = document.createElement('th');
+      thNum.textContent = '\u2116';
+      thRow.appendChild(thNum);
+      var thField = document.createElement('th');
+      thField.textContent = '\u041f\u043e\u043b\u0435';
+      thRow.appendChild(thField);
+      rows.forEach(function (product, i) {
+        var th = document.createElement('th');
+        if (product.url) {
+          var a = document.createElement('a');
+          a.href = product.url;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.textContent = '\u0422\u043e\u0432\u0430\u0440 ' + (i + 1) + (product.article ? ' (' + product.article + ')' : '');
+          a.style.color = '#1a73e8';
+          a.style.fontWeight = 'bold';
+          th.appendChild(a);
+        } else {
+          th.textContent = '\u0422\u043e\u0432\u0430\u0440 ' + (i + 1);
+        }
+        thRow.appendChild(th);
+      });
+      thead.innerHTML = '';
+      thead.appendChild(thRow);
+
+      tbody.innerHTML = '';
+      NC_FIELDS.forEach(function (field, ri) {
+        var tr = document.createElement('tr');
+        tr.appendChild(ncPlainCell(ri + 1));
+        tr.appendChild(ncPlainCell(NC_COLS[ri]));
+        rows.forEach(function (product) {
+          if (field === 'article' && product.url) {
+            tr.appendChild(ncBuildArticleCell(product));
+          } else {
+            tr.appendChild(ncPlainCell(product[field]));
+          }
+        });
+        tbody.appendChild(tr);
+      });
+    } else {
+      // Обычная таблица: строки = товары, колонки = поля
+      var visibleRows = rows.filter(ncMatchesFilter);
+      visibleRows = ncSortRows(visibleRows);
+
+      var thRow2 = document.createElement('tr');
+      var numTh = document.createElement('th');
+      numTh.textContent = '\u2116';
+      numTh.style.cursor = 'default';
+      thRow2.appendChild(numTh);
+      NC_COLS.forEach(function (h, idx) {
+        var th = document.createElement('th');
+        th.textContent = h + (state.ncSortCol === idx + 1 ? (state.ncSortDir === 1 ? ' \u2191' : ' \u2193') : '');
+        th.style.cursor = 'pointer';
+        th.title = '\u0421\u043e\u0440\u0442\u0438\u0440\u043e\u0432\u043a\u0430';
+        (function (ci) {
+          th.addEventListener('click', function () { ncSortClick(ci); });
+        })(idx + 1);
+        thRow2.appendChild(th);
+      });
+      thead.innerHTML = '';
+      thead.appendChild(thRow2);
+
+      tbody.innerHTML = '';
+      visibleRows.forEach(function (product, i) {
+        var tr = document.createElement('tr');
+        tr.setAttribute('data-nc-url', product.url || '');
+        tr.appendChild(ncPlainCell(i + 1));
+        tr.appendChild(ncBuildArticleCell(product));
+        NC_FIELDS.slice(1).forEach(function (field) {
+          if (field === 'certificate') {
+            tr.appendChild(ncBuildCertificateCell(product));
+          } else {
+            tr.appendChild(ncPlainCell(product[field]));
+          }
+        });
+        tbody.appendChild(tr);
+      });
+    }
+  }
+
+  function ncUpdateFilterVisibility() {
+    var wrap = document.getElementById('kpNcFilterWrap');
+    var ncVisible = (state.activeSite === 'nationalcatalog' && state.ncResults && state.ncResults.length > 0);
+    if (wrap) wrap.hidden = !ncVisible;
+  }
+
+  function ncAppendRow(product) {
+    state.ncResults.push(product);
+    updateKpi('found', state.ncResults.length);
+    ncUpdateFilterVisibility();
+    ncShowTable();
+  }
+
+  function ncParseProduct(url, article) {
+    return new Promise(function (resolve, reject) {
+      var fd = new FormData();
+      fd.append('action', 'nc_product');
+      fd.append('url', url);
+      fd.append('article', article);
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', 'api.php', true);
+      xhr.timeout = 120000;
+      xhr.onload = function () {
+        try { resolve(JSON.parse(xhr.responseText)); }
+        catch (e) { reject(e); }
+      };
+      xhr.onerror = function () { reject(new Error('\u041e\u0448\u0438\u0431\u043a\u0430 \u0441\u0435\u0442\u0438')); };
+      xhr.ontimeout = function () { reject(new Error('\u0422\u0430\u0439\u043c\u0430\u0443\u0442')); };
+      xhr.send(fd);
+    });
+  }
+
+  function ncRenderVariantLinks(ocr, article, found) {
+    ncNote(ocr, '#1a2b4a', article + ' \u2014 \u043d\u0430\u0439\u0434\u0435\u043d\u043e ' + found.length + ' \u0432\u0430\u0440\u0438\u0430\u043d\u0442\u0430, \u0432\u044b\u0431\u0435\u0440\u0438\u0442\u0435:');
+    found.forEach(function (v, idx) {
+      var a = document.createElement('a');
+      a.className = 'kp-nc-link';
+      a.textContent = (idx + 1) + '. ' + v.name + (v.brand ? ' [' + v.brand + ']' : '');
+      a.href = 'javascript:void(0)';
+      a.addEventListener('click', function () {
+        ncParseProduct(v.url, article).then(function (resp) {
+          if (resp.ok && resp.product) {
+            ncAppendRow(resp.product);
+            log('\u041d\u0430\u0446.\u043a\u0430\u0442\u0430\u043b\u043e\u0433: ' + article + ' \u2192 ' + (resp.product.full_name || v.name), 'success');
+          } else {
+            log('Ошибка парсинга карточки: ' + (resp.error || '\u043d\u0435\u0442'), 'error');
+          }
+        }).catch(function (err) {
+          log('Ошибка: ' + err.message, 'error');
+        });
+      });
+      ncNote(ocr, '#333', a);
+    });
+
+    var aAll = document.createElement('a');
+    aAll.className = 'kp-nc-link';
+    aAll.textContent = '\u0412\u044b\u0432\u0435\u0441\u0442\u0438 \u0432\u0441\u0435 \u0432\u0430\u0440\u0438\u0430\u043d\u0442\u044b (' + found.length + ')';
+    aAll.href = 'javascript:void(0)';
+    aAll.style.fontWeight = 'bold';
+    ncNote(ocr, '#1a73e8', aAll);
+    aAll.addEventListener('click', async function () {
+      aAll.style.pointerEvents = 'none';
+      aAll.style.opacity = '0.6';
+      for (var k = 0; k < found.length; k++) {
+        try {
+          var r = await ncParseProduct(found[k].url, article);
+          if (r.ok && r.product) {
+            ncAppendRow(r.product);
+            log('\u041d\u0430\u0446.\u043a\u0430\u0442\u0430\u043b\u043e\u0433: ' + article + ' \u2192 ' + (r.product.full_name || found[k].name) + ' (' + (k + 1) + '/' + found.length + ')', 'success');
+          } else {
+            log('\u041e\u0448\u0438\u0431\u043a\u0430 \u0432\u0430\u0440\u0438\u0430\u043d\u0442\u0430 ' + (k + 1) + ': ' + (r.error || '\u043d\u0435\u0442'), 'error');
+          }
+        } catch (err) {
+          log('\u041e\u0448\u0438\u0431\u043a\u0430 \u0432\u0430\u0440\u0438\u0430\u043d\u0442\u0430 ' + (k + 1) + ': ' + err.message, 'error');
+        }
+      }
+      ncNote(ocr, '#2e7d32', article + ' \u2014 \u0432\u044b\u0432\u0435\u0434\u0435\u043d\u044b \u0432\u0441\u0435 \u0432\u0430\u0440\u0438\u0430\u043d\u0442\u044b (' + found.length + ')');
+      aAll.style.pointerEvents = 'auto';
+      aAll.style.opacity = '1';
+    });
+  }
+
+  async function startNcParse() {
+    if (state.parsing) return;
+    var manualEl = document.getElementById('kpManualArticles');
+    if (manualEl && manualEl.value.trim()) {
+      var arts = manualEl.value.split(/[\n,]+/).map(function (s) { return s.trim(); }).filter(function (s) { return s.length >= 2; });
+      var seen = {}; arts = arts.filter(function (a) { var k = a.toUpperCase(); if (seen[k]) return false; seen[k] = true; return true; });
+      if (arts.length > 0) state.articles = arts;
+    }
+    if (state.articles.length === 0) { log('\u041d\u0435\u0442 \u0430\u0440\u0442\u0438\u043a\u0443\u043b\u043e\u0432 \u0434\u043b\u044f \u043f\u0430\u0440\u0441\u0438\u043d\u0433\u0430', 'error'); return; }
+
+    state.parsing = true;
+    enableButtons(false);
+    setProcessing(true);
+    setStage('upload', 'done');
+    setStage('read', 'done');
+    setStage('parse', 'active');
+    log('\u041d\u0430\u0446.\u043a\u0430\u0442\u0430\u043b\u043e\u0433: \u043f\u043e\u0438\u0441\u043a \u043f\u043e ' + state.articles.length + ' \u0430\u0440\u0442\u0438\u043a\u0443\u043b\u0430\u043c...');
+
+    var ocr = document.getElementById('kpOcrPreview');
+    var allTotal = 0;
+
+    for (var i = 0; i < state.articles.length; i++) {
+      var article = state.articles[i];
+      try {
+        var resp = await new Promise(function (resolve, reject) {
+          var fd = new FormData();
+          fd.append('action', 'nc_search');
+          fd.append('articles', article);
+          var xhr = new XMLHttpRequest();
+          xhr.open('POST', 'api.php', true);
+          xhr.timeout = 120000;
+          xhr.onload = function () { try { resolve(JSON.parse(xhr.responseText)); } catch (e) { reject(e); } };
+          xhr.onerror = function () { reject(new Error('\u041e\u0448\u0438\u0431\u043a\u0430 \u0441\u0435\u0442\u0438')); };
+          xhr.ontimeout = function () { reject(new Error('\u0422\u0430\u0439\u043c\u0430\u0443\u0442')); };
+          xhr.send(fd);
+        });
+
+        if (resp && resp.ok) {
+          var per = resp.per_article && resp.per_article[0];
+          var found = (per && per.found) ? per.found : [];
+          if (found.length === 0) {
+            ncNote(ocr, '#999', article + ' \u2014 \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e');
+          } else if (found.length === 1) {
+            ncNote(ocr, '#1a73e8', article + ' \u2192 \u043d\u0430\u0439\u0434\u0435\u043d 1 \u0432\u0430\u0440\u0438\u0430\u043d\u0442, \u043f\u0430\u0440\u0441\u0438\u043c...');
+            var respP = await ncParseProduct(found[0].url, article);
+            if (respP.ok && respP.product) {
+              ncAppendRow(respP.product);
+              allTotal++;
+            } else {
+              ncNote(ocr, '#d93025', article + ' \u2192 \u043e\u0448\u0438\u0431\u043a\u0430: ' + (respP.error || '\u043d\u0435\u0442'));
+            }
+          } else {
+            ncRenderVariantLinks(ocr, article, found);
+          }
+        } else {
+          ncNote(ocr, '#d93025', article + ' \u2192 \u043e\u0448\u0438\u0431\u043a\u0430: ' + ((resp && resp.error) || '\u043d\u0435\u0442'));
+        }
+      } catch (e) {
+        ncNote(ocr, '#d93025', article + ' \u2192 \u043e\u0448\u0438\u0431\u043a\u0430: ' + e.message);
+      }
+    }
+
+    state.parsing = false;
+    setProcessing(false);
+    setStage('parse', 'done');
+    setStage('done', 'done');
+    updateKpi('lines', state.articles.length);
+    updateKpi('found', state.ncResults.length);
+    enableButtons(state.articles.length > 0);
+    if (state.ncResults.length > 0) log('\u041d\u0430\u0446.\u043a\u0430\u0442\u0430\u043b\u043e\u0433: \u043f\u0430\u0440\u0441\u0438\u043d\u0433 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d (' + state.ncResults.length + ' \u0441\u0442\u0440\u043e\u043a).', 'success');
+    else log('\u041d\u0430\u0446.\u043a\u0430\u0442\u0430\u043b\u043e\u0433: \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u043f\u043e\u043b\u0443\u0447\u0435\u043d\u043e.', 'error');
+  }
+
+  var NC_COLS = ['\u0410\u0440\u0442\u0438\u043a\u0443\u043b', '\u041d\u0430\u0438\u043c\u0435\u043d\u043e\u0432\u0430\u043d\u0438\u0435', '\u0428\u0442\u0440\u0438\u0445\u043a\u043e\u0434', '\u0422\u041c', '\u0413\u0440\u0443\u043f\u043f\u0430 \u0422\u041d\u0412\u042d\u0414', '\u041a\u043e\u0434 \u0422\u041d\u0412\u042d\u0414', '\u041a\u043e\u0434 \u041e\u041a\u041f\u04142', '\u0412\u0438\u0434 \u0442\u043e\u0432\u0430\u0440\u0430', '\u0414\u0421/\u0421\u0421', '\u0421\u0435\u0440\u0442\u0438\u0444\u0438\u043a\u0430\u0442', '\u0426\u0438\u0444\u0440. \u043f\u043e\u0434\u043f\u0438\u0441\u044c'];
+  var NC_FIELDS = ['article', 'full_name', 'barcode', 'trademark', 'tnved_group', 'tnved', 'okpd2', 'product_kind', 'ds_ss_attachment', 'certificate', 'digital_signature'];
+
+  function copyNcRows() {
+    if (!state.ncResults || state.ncResults.length === 0) { log('\u041d\u0435\u0442 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u043e\u0432', 'error'); return; }
+    var lines = [NC_COLS.join('\t')];
+    state.ncResults.forEach(function (row) {
+      lines.push(NC_FIELDS.map(function (f) { return (row[f] || ''); }).join('\t'));
+    });
+    var text = lines.join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { log('\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u043e: ' + state.ncResults.length + ' \u0441\u0442\u0440\u043e\u043a', 'success'); })
+        .catch(function () { fallbackCopy(text); });
+    } else { fallbackCopy(text); }
+  }
+
+  function exportNcExcel() {
+    if (!state.ncResults || state.ncResults.length === 0) { log('\u041d\u0435\u0442 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u043e\u0432 \u0434\u043b\u044f \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0430', 'error'); return; }
+    var wsData = [NC_COLS];
+    state.ncResults.forEach(function (row) {
+      wsData.push(NC_FIELDS.map(function (f) { return (row[f] || ''); }));
+    });
+    var ws = XLSX.utils.aoa_to_sheet(wsData);
+    ws['!cols'] = [{ wch: 15 }, { wch: 45 }, { wch: 15 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 30 }, { wch: 8 }, { wch: 40 }];
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '\u041d\u0430\u0446.\u043a\u0430\u0442\u0430\u043b\u043e\u0433');
+    XLSX.writeFile(wb, 'national_catalog.xlsx');
+    log('\u0424\u0430\u0439\u043b \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d: national_catalog.xlsx', 'success');
+  }
+
   function showParseResults(results) {
     var tbody = document.getElementById('kpTableBody');
     var table = document.getElementById('kpTable');
@@ -1261,13 +1720,20 @@
   function fallbackCopy(text) {
     var ta = document.createElement('textarea');
     ta.value = text;
+    ta.setAttribute('readonly', '');
     ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.left = '-1000px';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand('copy'); log('\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u043e: ' + state.parseResults.length + ' \u0441\u0442\u0440\u043e\u043a', 'success'); }
-    catch (e) { log('\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c', 'error'); }
+    var ok = false;
+    try {
+      ta.focus();
+      ta.select();
+      ok = document.execCommand('copy');
+    } catch (e) { ok = false; }
     document.body.removeChild(ta);
+    return ok;
   }
 
   function fallbackCopyMonitoring(text) {
@@ -1303,31 +1769,26 @@
   function convertPdfToCsv(file) {
     setStage('upload', 'done');
     setStage('read', 'active');
+    state.pdfEtaStart = null;
+    state.pdfEtaProcessed = 0;
     log('\u041e\u0442\u043f\u0440\u0430\u0432\u043a\u0430 PDF \u043d\u0430 \u043a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u044e: ' + file.name);
     var fd = new FormData();
     fd.append('action', 'pdf_convert');
     fd.append('file', file);
     var xhr = new XMLHttpRequest();
     xhr.open('POST', 'api.php', true);
-    xhr.timeout = 60000;
+    xhr.timeout = 300000;
     xhr.onload = function () {
       try {
         var resp = JSON.parse(xhr.responseText);
-        setStage('read', 'done');
-        setStage('parse', 'done');
-        setStage('done', 'done');
-        setProcessing(false);
-        if (resp.ok && resp.value !== undefined) {
-          state.masumaProduct = null;
-          state.masumaApplicability = [];
-          var applicEl = document.getElementById('kpMasumaApplicability');
-          if (applicEl) { applicEl.innerHTML = ''; applicEl.hidden = true; }
-          renderPdfCsvResult(resp);
-          enableButtons(true);
-          log('\u041a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u044f \u0433\u043e\u0442\u043e\u0432\u0430: DataMatrix\u2011\u043a\u043e\u0434 ' + (resp.size || '') + ' \u0440\u0430\u0441\u043f\u043e\u0437\u043d\u0430\u043d.', 'success');
-        } else {
+        if (!resp.ok) {
+          setStage('read', 'error');
+          setProcessing(false);
           log('\u041e\u0448\u0438\u0431\u043a\u0430 \u043a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u0438 PDF: ' + (resp.error || '\u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445'), 'error');
+          return;
         }
+        showPdfProgress('0%', 0, 0);
+        pollPdfStatus(resp.job_id, resp.filename);
       } catch (e) {
         setStage('read', 'error');
         setProcessing(false);
@@ -1335,49 +1796,141 @@
       }
     };
     xhr.onerror = function () { setProcessing(false); setStage('read', 'error'); log('\u041e\u0448\u0438\u0431\u043a\u0430 \u0441\u0435\u0442\u0438', 'error'); };
-    xhr.ontimeout = function () { setProcessing(false); log('\u0422\u0430\u0439\u043c\u0430\u0443\u0442 \u043a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u0438 PDF', 'error'); };
+    xhr.ontimeout = function () { setProcessing(false); hidePdfProgress(); log('\u0422\u0430\u0439\u043c\u0430\u0443\u0442 \u043a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u0438 PDF', 'error'); };
     xhr.send(fd);
   }
 
+  function pollPdfStatus(jobId, filename) {
+    var fd = new FormData();
+    fd.append('action', 'pdf_convert_status');
+    fd.append('job_id', jobId);
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', 'api.php', true);
+    xhr.timeout = 300000;
+    xhr.onload = function () {
+      try {
+        var resp = JSON.parse(xhr.responseText);
+        if (!resp.ok) { finishPdfFail(resp.error || '\u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445'); return; }
+        if (resp.status === 'working' || resp.status === 'starting') {
+          var pct = resp.total ? Math.round(resp.processed / resp.total * 100) : 0;
+          showPdfProgress(pct + '%', resp.processed, resp.total);
+          setTimeout(function () { pollPdfStatus(jobId, filename); }, 1500);
+        } else if (resp.status === 'timeout') {
+          finishPdfFail('\u043f\u0440\u0435\u0432\u044b\u0448\u0435\u043d\u043e \u0432\u0440\u0435\u043c\u044f \u043e\u0436\u0438\u0434\u0430\u043d\u0438\u044f (300\u0441)');
+        } else if (resp.status === 'done') {
+          hidePdfProgress();
+          setStage('read', 'done');
+          setStage('parse', 'done');
+          setStage('done', 'done');
+          setProcessing(false);
+          state.masumaProduct = null;
+          state.masumaApplicability = [];
+          var applicEl = document.getElementById('kpMasumaApplicability');
+          if (applicEl) { applicEl.innerHTML = ''; applicEl.hidden = true; }
+          renderPdfCsvResult(resp);
+          enableButtons(true);
+          log('\u041a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u044f \u0433\u043e\u0442\u043e\u0432\u0430: \u0440\u0430\u0441\u043f\u043e\u0437\u043d\u0430\u043d\u043e ' + resp.decoded + ' \u0438\u0437 ' + resp.total + '.', 'success');
+        }
+      } catch (e) {
+        finishPdfFail(e.message);
+      }
+    };
+    xhr.onerror = function () { finishPdfFail('\u043e\u0448\u0438\u0431\u043a\u0430 \u0441\u0435\u0442\u0438'); };
+    xhr.ontimeout = function () { finishPdfFail('\u0442\u0430\u0439\u043c\u0430\u0443\u0442 \u043e\u043f\u0440\u043e\u0441\u0430 \u0441\u0442\u0430\u0442\u0443\u0441\u0430'); };
+    xhr.send(fd);
+  }
+
+  function showPdfProgress(pct, processed, total) {
+    var el = document.getElementById('kpPdfProgress');
+    if (el) el.hidden = false;
+    var txt = document.getElementById('kpPdfProgressText');
+    if (txt) {
+      txt.textContent = total ? ('\u041e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0430\u2026 ' + processed + ' / ' + total) : '\u041e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0430\u2026';
+    }
+    var bar = document.getElementById('kpPdfProgressBar');
+    if (bar) { bar.style.width = pct; }
+    var etaEl = document.getElementById('kpPdfProgressEta');
+    if (etaEl && total > 0 && processed > 0) {
+      if (!state.pdfEtaStart && processed >= 50) {
+        state.pdfEtaStart = Date.now();
+        state.pdfEtaProcessed = processed;
+      }
+      if (state.pdfEtaStart && processed >= 50) {
+        var elapsedMs = Date.now() - state.pdfEtaStart;
+        var itemsSinceStart = processed - state.pdfEtaProcessed;
+        var remaining = total - processed;
+        if (itemsSinceStart > 0 && elapsedMs > 2000) {
+          var speedMs = elapsedMs / itemsSinceStart;
+          var etaSec = Math.max(0, Math.round(speedMs * remaining / 1000));
+          var h = Math.floor(etaSec / 3600);
+          var m = Math.floor((etaSec % 3600) / 60);
+          var s = etaSec % 60;
+          var parts = [];
+          if (h > 0) parts.push(h + '\u0447');
+          if (m > 0) parts.push(m + '\u043c');
+          parts.push(s + '\u0441');
+          etaEl.textContent = '\u041e\u0441\u0442\u0430\u043b\u043e\u0441\u044c \u043e\u043a\u043e\u043b\u043e ~' + parts.join(' ');
+          etaEl.hidden = false;
+        }
+      } else {
+        etaEl.textContent = '\u041f\u043e\u0434\u0441\u0447\u0438\u0442\u044b\u0432\u0430\u044e \u0441\u043a\u043e\u0440\u043e\u0441\u0442\u044c\u2026';
+        etaEl.hidden = false;
+      }
+    }
+  }
+
+  function hidePdfProgress() {
+    var el = document.getElementById('kpPdfProgress');
+    if (el) el.hidden = true;
+    state.pdfEtaStart = null;
+    state.pdfEtaProcessed = 0;
+  }
+
+  function finishPdfFail(msg) {
+    hidePdfProgress();
+    setStage('read', 'error');
+    setProcessing(false);
+    log('\u041e\u0448\u0438\u0431\u043a\u0430 \u043a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u0438 PDF: ' + msg, 'error');
+  }
+
   function renderPdfCsvResult(resp) {
-    var headers = ['\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 DataMatrix', '\u0420\u0430\u0437\u043c\u0435\u0440 \u043a\u043e\u0434\u0430'];
-    var rows = [[escapeCsvCell(resp.value), resp.size || '']];
-    renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
-    showCenterTable('kpTable');
-    var saveBtn = document.createElement('button');
-    saveBtn.type = 'button';
-    saveBtn.className = 'kp-btn kp-btn--secondary';
-    saveBtn.textContent = '\u0421\u043a\u0430\u0447\u0430\u0442\u044c ' + resp.filename;
-    saveBtn.style.marginTop = '10px';
-    saveBtn.addEventListener('click', function () { downloadCsv(resp.value, resp.filename); });
+    var summary = document.getElementById('kpPdfSummary');
+    if (summary) {
+      summary.hidden = false;
+      summary.innerHTML = '';
+      var head = document.createElement('strong');
+      head.textContent = '\u0420\u0430\u0441\u043f\u043e\u0437\u043d\u0430\u043d\u043e ' + resp.decoded + ' \u0438\u0437 ' + resp.total;
+      summary.appendChild(head);
+      var saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'kp-btn kp-btn--secondary';
+      saveBtn.textContent = '\u0421\u043a\u0430\u0447\u0430\u0442\u044c ' + resp.filename;
+      saveBtn.style.marginTop = '8px';
+      saveBtn.addEventListener('click', function () { downloadPdfCsv(resp.download, resp.filename); });
+      summary.appendChild(saveBtn);
+    }
     var empty = document.getElementById('kpEmpty');
     if (empty) empty.hidden = true;
     var wrap = document.getElementById('kpTable');
-    if (wrap && wrap.parentNode) {
-      var existing = wrap.parentNode.querySelector('.kp-pdf-save');
+    if (wrap) {
+      var existing = wrap.parentNode.querySelector('.kp-pdf-table-note');
       if (existing) existing.remove();
-      saveBtn.classList.add('kp-pdf-save');
-      wrap.parentNode.appendChild(saveBtn);
+      var note = document.createElement('p');
+      note.className = 'kp-pdf-table-note';
+      note.textContent = '\u0421\u043f\u0438\u0441\u043e\u043a \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0439 \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d \u0432 CSV \u2014 \u0441\u043a\u0430\u0447\u0430\u0439\u0442\u0435 \u0444\u0430\u0439\u043b \u0432\u044b\u0448\u0435.';
+      wrap.parentNode.appendChild(note);
     }
     state.parseResults = [];
   }
 
-  function escapeCsvCell(v) {
-    var s = String(v == null ? '' : v);
-    if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
-    return s;
-  }
-
-  function downloadCsv(text, filename) {
-    var blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+  function downloadPdfCsv(url, filename) {
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(a.href);
-    log('\u0424\u0430\u0439\u043b \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d: ' + filename, 'success');
+    log('\u0417\u0430\u043f\u0443\u0449\u0435\u043d\u043e \u0441\u043a\u0430\u0447\u0438\u0432\u0430\u043d\u0438\u0435: ' + filename, 'success');
   }
 
   function saveMonitoringExcel() {
@@ -1480,10 +2033,17 @@
     state.detectedRfOptCol = -1;
     state.detectedRfRoznCol = -1;
     state.detectedNotesCol = -1;
+    state.ncResults = [];
+    state.ncFilter = '';
+    state.ncSortCol = -1;
+    state.ncSortDir = 1;
     state.parsing = false;
     state.showAll = true;
     var showAllCb = document.getElementById('kpShowAll');
     if (showAllCb) showAllCb.checked = true;
+    var ncFilterInput = document.getElementById('kpNcFilter');
+    if (ncFilterInput) ncFilterInput.value = '';
+    ncUpdateFilterVisibility();
 
     var tMon = document.getElementById('kpTableMonitoring');
     var tParse = document.getElementById('kpTable');
@@ -1499,6 +2059,12 @@
     if (tParse) tParse.hidden = true;
     if (tbMon) tbMon.innerHTML = '';
     if (tbParse) tbParse.innerHTML = '';
+    var tNc = document.getElementById('kpTableNc');
+    var tbNc = document.getElementById('kpTableNcBody');
+    var ncToolbar = document.getElementById('kpNcToolbar');
+    if (tNc) tNc.hidden = true;
+    if (tbNc) tbNc.innerHTML = '';
+    if (ncToolbar) ncToolbar.hidden = true;
     var applicEl = document.getElementById('kpMasumaApplicability');
     if (applicEl) { applicEl.innerHTML = ''; applicEl.hidden = true; }
     if (empty) empty.hidden = false;
@@ -1603,6 +2169,20 @@
     if (copyBtn) copyBtn.addEventListener('click', function () { copyToClipboard(); });
     var excelBtn = document.getElementById('kpBtnExcel');
     if (excelBtn) excelBtn.addEventListener('click', function () { downloadExcel(); });
+
+    var ncExcelBtn = document.getElementById('kpNcExcel');
+    if (ncExcelBtn) ncExcelBtn.addEventListener('click', function () { exportNcExcel(); });
+    var ncCopyBtn = document.getElementById('kpNcCopy');
+    if (ncCopyBtn) ncCopyBtn.addEventListener('click', function () { copyNcRows(); });
+
+    var ncFilterInput = document.getElementById('kpNcFilter');
+    if (ncFilterInput) {
+      ncFilterInput.value = state.ncFilter || '';
+      ncFilterInput.addEventListener('input', function () {
+        state.ncFilter = ncFilterInput.value;
+        ncRenderTable();
+      });
+    }
 
     var monBtns = document.querySelectorAll('#kpActionsMonitoring .kp-btn[id^="kpBtnMon"]');
     monBtns.forEach(function (btn) {
@@ -2045,6 +2625,7 @@
             var a = document.createElement('a');
             a.href = c.url;
             a.target = '_blank';
+            a.rel = 'noopener';
             a.textContent = c.text || c.url;
             a.title = c.url;
             td.appendChild(a);
@@ -2091,23 +2672,27 @@
   function buildGwCardTable() {
     var baseHeaders = ['№', 'Артикул', 'Наименование', 'Категория', 'Статус', 'Штрих-код',
       'Групп. тара', 'Объём, м³', 'Вес брутто, кг', 'Вес нетто, кг'];
+    function dimKey(d) {
+      return (d.typeId !== null && d.typeId !== undefined && d.typeId !== '')
+        ? 'id:' + d.typeId : 't:' + (d.type || '');
+    }
     var dimTypes = [];
     var seenDim = {};
     state.gwCard.forEach(function (p) {
       (p.dims || []).forEach(function (d) {
-        if (!seenDim[d.typeId]) { seenDim[d.typeId] = true; dimTypes.push({ typeId: d.typeId, type: d.type }); }
+        var key = dimKey(d);
+        if (!seenDim[key]) { seenDim[key] = true; dimTypes.push({ key: key, type: d.type }); }
       });
     });
-    dimTypes.sort(function (a, b) { return a.typeId - b.typeId; });
     var headers = baseHeaders.slice();
     dimTypes.forEach(function (d) { headers.push(d.type); });
     headers.push('Описание');
     var rows = state.gwCard.map(function (p, i) {
       var byType = {};
-      (p.dims || []).forEach(function (d) { byType[d.typeId] = d.value; });
+      (p.dims || []).forEach(function (d) { byType[dimKey(d)] = d.value; });
       var row = [i + 1, p.article, p.name, p.category, p.state, p.barCode, p.packageCount,
         p.volume, p.weight, p.weightNetto];
-      dimTypes.forEach(function (d) { row.push(byType[d.typeId] || ''); });
+      dimTypes.forEach(function (d) { row.push(byType[d.key] || ''); });
       row.push(p.description);
       return row;
     });
@@ -2143,7 +2728,7 @@
     var ws = XLSX.utils.json_to_sheet(data);
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Карточки');
-    XLSX.writeFile(wb, 'goodwill_cards.xlsx');
+    XLSX.writeFile(wb, state.activeSite + '_cards.xlsx');
     log('Карточки выгружены в Excel: ' + data.length + ' шт.', 'success');
   }
 
@@ -2240,9 +2825,10 @@
         if (type === 'analogs' && resp.results) {
           count = resp.results.length;
           allResults = allResults.concat(resp.results);
-        } else if (type === 'card' && resp.products) {
-          count = resp.products.length;
-          allResults = allResults.concat(resp.products);
+        } else if (type === 'card' && (resp.products || resp.rows)) {
+          var cardItems = resp.products || resp.rows;
+          count = cardItems.length;
+          allResults = allResults.concat(cardItems);
         } else if (type === 'applicability' && resp.rows) {
           count = resp.rows.length;
           allResults = allResults.concat(resp.rows);
@@ -2291,7 +2877,8 @@
         state.parseResults = allResults;
         var headers = ['№', 'Артикул', 'Бренд', 'Артикул аналога', 'Бренд аналога'];
         var rows = allResults.map(function (r, i) {
-          return [i + 1, r.article, r.brand, r.oem_article, r.oem_brand];
+          var artCell = buildProductUrl(site, r.article) ? { url: buildProductUrl(site, r.article), text: r.article } : r.article;
+          return [i + 1, artCell, r.brand, r.oem_article, r.oem_brand];
         });
         renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
         showCenterTable('kpTable');
@@ -2299,13 +2886,19 @@
       } else { log('Аналоги не найдены', 'error'); }
     } else if (type === 'card') {
       if (allResults.length) {
-        if (site === 'goodwill') {
-          renderGwCard(allResults);
-        }
+        renderGwCard(allResults);
         log('Карточки получены: ' + allResults.length + ' из ' + articles.length, 'success');
       } else { log('Карточки не найдены', 'error'); }
     } else if (type === 'applicability') {
       if (allResults.length) {
+        state.parseResults = allResults;
+        var headers = ['№', 'Артикул', 'Марка авто', 'Модель', 'Модификация', 'Двигатель', 'Л.с.', 'кВт', 'Дата от', 'Дата до'];
+        var rows = allResults.map(function (r, i) {
+          var artCell = buildProductUrl(site, r.article) ? { url: buildProductUrl(site, r.article), text: r.article } : r.article;
+          return [i + 1, artCell, r.carMark, r.carModel, r.carModification, r.engine, r.hp, r.kw, r.startDate, r.endDate];
+        });
+        renderGenericTable(headers, rows, { tableId: 'kpTable', tbodyId: 'kpTableBody' });
+        showCenterTable('kpTable');
         log('Применяемость: ' + allResults.length + ' записей для ' + articles.length + ' артикулов', 'success');
       } else { log('Применяемость не найдена', 'error'); }
     }
@@ -2539,6 +3132,10 @@
     state.showAll = true;
     cb.addEventListener('change', function () {
       state.showAll = cb.checked;
+      if (state.activeSite === 'nationalcatalog' && state.ncResults.length > 0) {
+        ncShowTable();
+        return;
+      }
       if (state.rows.length > 0 && state.mode === MODE_PARSING) {
         state.articles = extractArticles();
         renderParsingTable();

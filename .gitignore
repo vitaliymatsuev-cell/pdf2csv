@@ -4,3 +4,7 @@ project.sublime-workspace
 php_error.log
 test_cookies.txt
 samples_heic/
+
+# .NET build artifacts
+bin/
+obj/

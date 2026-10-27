@@ -53,6 +53,12 @@ define('SITES', json_encode([
         'url_pattern' => 'https://catalog.hengst.com/ru/online-katalog/produkt/%s/ru/',
         'brand' => 'HENGST',
         'parser_class' => 'HengstParser'
+    ],
+    'nationalcatalog' => [
+        'name' => 'Национальный каталог (национальный-каталог.рф)',
+        'url_pattern' => 'https://xn----7sbabas4ajkhfocclk9d3cvfsa.xn--p1ai/search/?q=%s&type=goods',
+        'brand' => 'Национальный каталог',
+        'parser_class' => 'NationalCatalogParser'
     ]
 ]));
 

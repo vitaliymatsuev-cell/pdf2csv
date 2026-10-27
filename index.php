@@ -80,6 +80,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     <div class="kp-kpi kp-kpi--parser" data-site="hengst" id="kpiParserHengst" title="Hengst">
       <img class="kp-kpi-icon" src="img/ico_hengst.png" alt="Hengst">
     </div>
+    <div class="kp-kpi kp-kpi--parser" data-site="nationalcatalog" id="kpiParserNationalCatalog" title="Национальный каталог">
+      <img class="kp-kpi-icon" src="img/ico_nc.png" alt="Нац.каталог">
+    </div>
   </section>
 
   <div class="kp-grid">
@@ -95,6 +98,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       </div>
 
       <div class="kp-file-meta" id="kpFileMeta" hidden></div>
+
+      <div class="kp-ocr-preview" id="kpPdfProgress" hidden>
+        <div class="kp-progress-label" id="kpPdfProgressText">Обработка…</div>
+        <div class="kp-progress-eta" id="kpPdfProgressEta" hidden></div>
+        <div class="kp-progress-track"><div class="kp-progress-bar" id="kpPdfProgressBar"></div></div>
+      </div>
+
+      <div class="kp-ocr-preview" id="kpPdfSummary" hidden></div>
 
       <div class="kp-panel-head kp-panel-head--sub"><h3>Пайплайн</h3></div>
       <ol class="kp-pipeline" id="kpPipeline">
@@ -112,7 +123,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       <div class="kp-panel-head kp-panel-head--toolbar">
         <h2>Обработка номенклатуры</h2>
         <div class="kp-toolbar">
-          <label class="kp-filter-toggle"><input type="checkbox" id="kpShowAll"> Показать все</label>
+          <label class="kp-filter-toggle"><input type="checkbox" id="kpShowAll"> Транспонировать</label>
         </div>
       </div>
       <div class="kp-table-wrap" id="kpTableWrap">
@@ -120,6 +131,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         <div class="kp-manual-input" id="kpManualInput" hidden>
           <label for="kpManualArticles">Артикулы вручную (через запятую или с новой строки):</label>
           <textarea id="kpManualArticles" rows="3" placeholder="DFT1823, DFS7403&#10;или по одному на строку"></textarea>
+          <div class="kp-nc-filter-wrap" id="kpNcFilterWrap" hidden>
+            <label for="kpNcFilter">Быстрый фильтр по таблице результатов:</label>
+            <input type="text" id="kpNcFilter" placeholder="Фильтр по любому полю...">
+          </div>
         </div>
 
         <!-- Режим: Мониторинг цен -->
@@ -188,6 +203,31 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
         <!-- Секция применяемости masuma (ПКМ) -->
         <div class="kp-masuma-applic" id="kpMasumaApplicability" hidden></div>
+
+        <!-- Режим: Карточка Национального каталога -->
+        <div class="kp-gw-toolbar" id="kpNcToolbar" hidden>
+          <button type="button" class="kp-btn kp-btn--teal" id="kpNcExcel">Скачать Excel</button>
+          <button type="button" class="kp-btn kp-btn--secondary" id="kpNcCopy">Копировать</button>
+        </div>
+        <table class="kp-table kp-table--nc" id="kpTableNc" hidden>
+          <thead>
+            <tr>
+              <th>&#8470;</th>
+              <th>Артикул</th>
+              <th>Наименование</th>
+              <th>Штрихкод</th>
+              <th>ТМ</th>
+              <th>Группа ТНВЭД</th>
+              <th>Код ТНВЭД</th>
+              <th>Код ОКПД2</th>
+              <th>Вид товара</th>
+              <th>ДС/СС</th>
+              <th>Сертификат</th>
+              <th>Цифр. подпись</th>
+            </tr>
+          </thead>
+          <tbody id="kpTableNcBody"></tbody>
+        </table>
       </div>
     </section>
 

@@ -850,6 +850,70 @@ switch ($action) {
             'results' => $results,
         ]);
 
+    case 'nc_search':
+        require_once __DIR__ . '/class.parser.php';
+
+        $raw      = $_POST['articles'] ?? '';
+        $articles = array_values(array_filter(array_map('trim', explode("\n", $raw))));
+        if (empty($articles)) {
+            sendJson(['ok' => false, 'error' => 'Нет артикулов для запроса']);
+        }
+
+        $parser = createParser('nationalcatalog');
+        if (!$parser) {
+            sendJson(['ok' => false, 'error' => 'Парсер Национального каталога не создан']);
+        }
+
+        $perArticle = [];
+        foreach ($articles as $article) {
+            $found = $parser->search($article);
+            $perArticle[$article] = [
+                'article' => $article,
+                'found'   => $found,
+                'count'   => count($found),
+            ];
+        }
+
+        sendJson([
+            'ok'         => true,
+            'total'      => count($articles),
+            'per_article'=> array_values($perArticle),
+        ]);
+
+    case 'nc_product':
+        require_once __DIR__ . '/class.parser.php';
+
+        $url = trim($_POST['url'] ?? '');
+        $article = trim($_POST['article'] ?? '');
+        if (empty($url)) {
+            sendJson(['ok' => false, 'error' => 'URL пуст']);
+        }
+        if (!preg_match('#^https://xn----7sbabas4ajkhfocclk9d3cvfsa\.xn--p1ai/product/#', $url)) {
+            sendJson(['ok' => false, 'error' => 'Допустимы только ссылки национальный-каталог.рф/product/...']);
+        }
+
+        $parser = createParser('nationalcatalog');
+        if (!$parser) {
+            sendJson(['ok' => false, 'error' => 'Парсер Национального каталога не создан']);
+        }
+
+        $html = $parser->fetch($url);
+        if ($html === null) {
+            sendJson(['ok' => false, 'error' => 'Не удалось загрузить карточку товара (сайт медленный или заблокировал запрос)']);
+        }
+
+        $product = $parser->parseProduct($html);
+        if (empty($product)) {
+            sendJson(['ok' => false, 'error' => 'Не удалось извлечь данные из карточки товара']);
+        }
+        $product['article'] = $article;
+        $product['url'] = $url;
+
+        sendJson([
+            'ok'      => true,
+            'product' => $product,
+        ]);
+
     case 'pdf_convert':
         if (empty($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
             sendJson(['ok' => false, 'error' => 'Файл не загружен']);
@@ -871,38 +935,114 @@ switch ($action) {
             sendJson(['ok' => false, 'error' => 'Не удалось сохранить PDF на сервер']);
         }
 
+        $csvBase = preg_replace('/\.pdf$/i', '', $origName) . '.csv';
+        $progressFile = $uploadsDir . '/' . $uniq . '.progress';
+        $resultFile = $uploadsDir . '/' . $uniq . '.json';
+        $logFile = $uploadsDir . '/' . $uniq . '.log';
+
         $pyScript = __DIR__ . '/converters/pdf_datamatrix_decode.py';
-        $cmd = escapeshellarg(PYTHON_BIN)
+        $pythonCmd = escapeshellarg(PYTHON_BIN)
             . ' ' . escapeshellarg($pyScript)
             . ' ' . escapeshellarg($savedPdf)
-            . ' 2>&1';
-        $output = shell_exec($cmd);
-        if ($output === null || $output === false || trim($output) === '') {
-            sendJson(['ok' => false, 'error' => 'Python не запустился (проверьте PYTHON_BIN)']);
+            . ' --progress ' . escapeshellarg($progressFile)
+            . ' --out ' . escapeshellarg($resultFile);
+
+        if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
+            $fullCmd = 'START /B "" ' . $pythonCmd . ' > "' . $logFile . '" 2>&1';
+            $proc = popen('cmd /c ' . $fullCmd, 'r');
+            if (is_resource($proc)) {
+                // Windows START /B запускает процесс асинхронно; закрываем дескриптор сразу
+                @pclose($proc);
+            }
+        } else {
+            $fullCmd = $pythonCmd . ' > ' . escapeshellarg($logFile) . ' 2>&1 &';
+            exec($fullCmd);
         }
 
-        $resp = json_decode(trim($output), true);
-        if (!is_array($resp)) {
-            sendJson(['ok' => false, 'error' => 'Некорректный ответ конвертера']);
-        }
-        if (empty($resp['ok'])) {
-            sendJson(['ok' => false, 'error' => $resp['error'] ?? 'Не удалось декодировать DataMatrix']);
-        }
-
-        $value = (string)($resp['value'] ?? '');
-        $csvBase = preg_replace('/\.pdf$/i', '', $origName) . '.csv';
-        $csvPath = $uploadsDir . '/' . $uniq . '_' . $csvBase;
-        $gs = chr(0x1D);
-        $csvContent = $value;
-        file_put_contents($csvPath, $csvContent);
-        @unlink($savedPdf);
-
+        // Сразу возвращаем job_id для опроса
         sendJson([
             'ok'        => true,
-            'value'     => $value,
-            'hasGs'     => strpos($value, $gs) !== false,
-            'size'      => $resp['symbol_size'] ?? '',
+            'job_id'    => $uniq,
             'filename'  => $csvBase,
+            'status'    => 'started',
+        ]);
+
+    case 'pdf_convert_status':
+        $uploadsDir = __DIR__ . '/uploads';
+        $jobId = preg_replace('/[^a-f0-9]/', '', (string)($_POST['job_id'] ?? $_GET['job_id'] ?? ''));
+        if (mb_strlen($jobId) !== 32) {
+            sendJson(['ok' => false, 'error' => 'Некорректный job_id']);
+        }
+
+        $progressFile = $uploadsDir . '/' . $jobId . '.progress';
+        $resultFile = $uploadsDir . '/' . $jobId . '.json';
+        $logFile = $uploadsDir . '/' . $jobId . '.log';
+
+        // Проверка завершения
+        if (file_exists($resultFile)) {
+            $json = file_get_contents($resultFile);
+            $resp = json_decode($json, true);
+            $csvBase = '';
+            $pdfFiles = glob($uploadsDir . '/' . $jobId . '_*.pdf');
+            if ($pdfFiles) {
+                $csvBase = preg_replace('/\.pdf$/i', '', basename($pdfFiles[0])) . '.csv';
+            }
+            $csvPath = $uploadsDir . '/' . $jobId . '_' . $csvBase;
+            if (!is_array($resp)) {
+                sendJson(['ok' => false, 'error' => 'Некорректный результат конвертации']);
+            }
+            if (empty($resp['ok'])) {
+                sendJson(['ok' => false, 'error' => $resp['error'] ?? 'Ошибка конвертации']);
+            }
+
+            // Формируем CSV (одна колонка значений)
+            $lines = [];
+            foreach (($resp['items'] ?? []) as $it) {
+                $lines[] = (string)($it['value'] ?? '');
+            }
+            file_put_contents($csvPath, implode("\n", $lines));
+
+            // Убираем временные файлы
+            @unlink($progressFile);
+            @unlink($resultFile);
+            @unlink($logFile);
+            if ($pdfFiles) @unlink($pdfFiles[0]);
+
+            sendJson([
+                'ok'        => true,
+                'status'    => 'done',
+                'filename'  => $csvBase,
+                'download'  => 'uploads/' . urlencode($jobId . '_' . $csvBase),
+                'total'     => (int)($resp['total'] ?? 0),
+                'decoded'   => (int)($resp['decoded'] ?? 0),
+                'failures'  => (int)($resp['failures'] ?? 0),
+            ]);
+        }
+
+        // Иначе — прогресс
+        $processed = 0;
+        $total = 0;
+        if (file_exists($progressFile)) {
+            $content = file_get_contents($progressFile);
+            if (preg_match('/processed=(\d+)&total=(\d+)/', $content, $m)) {
+                $processed = (int)$m[1];
+                $total = (int)$m[2];
+            }
+        }
+
+        // Таймаут 300с
+        $maxAge = 300;
+        $created = filemtime($progressFile) ?: time();
+        if (file_exists($progressFile) && (time() - $created) > $maxAge) {
+            sendJson(['ok' => true, 'status' => 'timeout', 'processed' => $processed, 'total' => $total]);
+        }
+
+        $status = ($total > 0) ? 'working' : 'starting';
+        sendJson([
+            'ok'        => true,
+            'status'    => $status,
+            'processed' => $processed,
+            'total'     => $total,
         ]);
 
     default:
