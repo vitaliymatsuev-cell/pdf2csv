@@ -23,6 +23,8 @@ public partial class MainForm : Form
     private readonly GroupBox _fieldsBox;
     private readonly Label _templateIdHint;
     private readonly Dictionary<string, Control> _fieldControls = new();
+    private readonly List<(string Inn, string Supplier)> _innList = new();
+    private readonly ToolTip _toolTip = new();
     private string _lastCsvPath = "";
 
     private static readonly string[] ProductGroups =
@@ -132,6 +134,8 @@ public partial class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         AllowDrop = true;
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+
+        LoadInnList();
 
         _titleLabel = new Label
         {
@@ -307,7 +311,45 @@ public partial class MainForm : Form
             };
 
             Control ctl;
-            if (options.Length > 0)
+            if (key == "producer")
+            {
+                var panel = new FlowLayoutPanel
+                {
+                    Dock = DockStyle.Fill,
+                    FlowDirection = FlowDirection.LeftToRight,
+                    WrapContents = false,
+                    Margin = new Padding(0),
+                    Padding = new Padding(0)
+                };
+                var cb = new ComboBox
+                {
+                    Width = 180,
+                    DropDownStyle = ComboBoxStyle.DropDown,
+                    DropDownWidth = 360,
+                    Font = new Font("Consolas", 9f),
+                    AutoCompleteMode = AutoCompleteMode.SuggestAppend,
+                    AutoCompleteSource = AutoCompleteSource.ListItems
+                };
+                foreach (var item in _innList)
+                    cb.Items.Add($"{item.Inn} \u2014 {item.Supplier}");
+                cb.Text = def;
+                panel.Controls.Add(cb);
+
+                var btnEdit = new Button
+                {
+                    Text = "\u270F",
+                    Width = 26,
+                    Height = 26,
+                    Font = new Font("Segoe UI", 9f),
+                    FlatStyle = FlatStyle.Flat,
+                    Margin = new Padding(2, 0, 0, 0)
+                };
+                _toolTip.SetToolTip(btnEdit, "Открыть INN.txt для редактирования");
+                btnEdit.Click += (_, _) => OpenInnFile();
+                panel.Controls.Add(btnEdit);
+                ctl = panel;
+            }
+            else if (options.Length > 0)
             {
                 var cb = new ComboBox
                 {
@@ -450,6 +492,8 @@ public partial class MainForm : Form
     private string FieldText(string key)
     {
         Control c = _fieldControls[key];
+        if (c is FlowLayoutPanel flp)
+            return flp.Controls.OfType<ComboBox>().FirstOrDefault()?.Text.Trim() ?? "";
         if (c is ComboBox cb)
             return cb.SelectedItem is Opt o ? o.Value : "";
         return ((TextBox)c).Text.Trim();
@@ -470,7 +514,11 @@ public partial class MainForm : Form
         SetComboOptions("createMethodType", spec.Create, "SELF_MADE");
         SetComboOptions("cisType", spec.Cis, "UNIT");
         SetComboOptions("paymentType", spec.HasPayment ? Pay12 : NoVals, "1");
-        if (_fieldControls.TryGetValue("producer", out var pctl)) { pctl.Enabled = spec.HasProducer; if (!spec.HasProducer) pctl.Text = ""; }
+        if (_fieldControls.TryGetValue("producer", out var pctl))
+        {
+            var cb = (pctl as FlowLayoutPanel)?.Controls.OfType<ComboBox>().FirstOrDefault();
+            if (cb != null) { cb.Enabled = spec.HasProducer; if (!spec.HasProducer) cb.Text = ""; }
+        }
     }
 
     private void SetComboOptions(string key, string[] allowed, string preferred)
@@ -495,6 +543,25 @@ public partial class MainForm : Form
             : Array.IndexOf(allowed, preferred) >= 0 ? preferred
             : allowed[0];
         SetComboByValue(cb, pick);
+    }
+
+    private void LoadInnList()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "INN.txt");
+        if (!File.Exists(path)) return;
+        foreach (var line in File.ReadAllLines(path, Encoding.UTF8))
+        {
+            var parts = line.Split(';', 2);
+            if (parts.Length == 2 && parts[0].Trim().Length > 0)
+                _innList.Add((parts[0].Trim(), parts[1].Trim()));
+        }
+    }
+
+    private void OpenInnFile()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "INN.txt");
+        if (!File.Exists(path)) File.WriteAllText(path, "\u0418\u041d\u041d;\u041f\u043e\u0441\u0442\u0430\u0432\u0449\u0438\u043a" + Environment.NewLine, Encoding.UTF8);
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch { }
     }
 
     private void UpdateTemplateHint()
