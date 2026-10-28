@@ -128,8 +128,13 @@ public partial class MainForm : Form
 
     public MainForm()
     {
-        Text = "PDF \u2192 CSV";
-        Size = new Size(640, 700);
+        string version = "0.005";
+        var versionPath = Path.Combine(AppContext.BaseDirectory, "version.txt");
+        if (File.Exists(versionPath))
+            version = File.ReadAllText(versionPath).Trim();
+
+        Text = $"PDF \u2192 CSV v{version}";
+        Size = new Size(860, 700);
         MinimumSize = new Size(640, 600);
         StartPosition = FormStartPosition.CenterScreen;
         AllowDrop = true;
@@ -265,7 +270,7 @@ public partial class MainForm : Form
 
         var inputLabel = new Label
         {
-            Text = "\u0414\u0430\u043d\u043d\u044b\u0435 (2\u20133 \u043a\u043e\u043b\u043e\u043d\u043a\u0438: [\u043c\u0435\u0442\u043a\u0430;]GTIN;\u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e, \u0440\u0430\u0437\u0434\u0435\u043b\u0438\u0442\u0435\u043b\u044c ; \u0438\u043b\u0438 Tab):",
+            Text = "\u0414\u0430\u043d\u043d\u044b\u0435: \u0410\u0440\u0442\u0438\u043a\u0443\u043b [\u043d\u0435\u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u0435\u043d];GTIN;\u041a\u043e\u043b-\u0432\u043e:",
             Dock = DockStyle.Top,
             Height = 18,
             Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
@@ -333,6 +338,14 @@ public partial class MainForm : Form
                 foreach (var item in _innList)
                     cb.Items.Add($"{item.Inn} \u2014 {item.Supplier}");
                 cb.Text = def;
+                // Show only INN in text box after selection
+                cb.SelectedIndexChanged += (s, e) =>
+                {
+                    if (cb.SelectedItem is string selected && selected.Contains("\u2014"))
+                    {
+                        cb.Text = selected.Split('\u2014')[0].Trim();
+                    }
+                };
                 panel.Controls.Add(cb);
 
                 var btnEdit = new Button
@@ -430,7 +443,7 @@ public partial class MainForm : Form
         {
             var files = e.Data?.GetData(DataFormats.FileDrop) as string[];
             if (files is { Length: > 0 })
-                ProcessFile(files[0]);
+                ProcessFiles(files);
         };
     }
 
@@ -439,10 +452,11 @@ public partial class MainForm : Form
         using var dlg = new OpenFileDialog
         {
             Filter = "PDF files (*.pdf)|*.pdf|All files (*.*)|*.*",
-            Title = "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 PDF \u0444\u0430\u0439\u043b"
+            Title = "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 PDF \u0444\u0430\u0439\u043b",
+            Multiselect = true
         };
         if (dlg.ShowDialog() == DialogResult.OK)
-            ProcessFile(dlg.FileName);
+            ProcessFiles(dlg.FileNames);
     }
 
     private void OnOpenCsvClick(object? sender, EventArgs e)
@@ -714,7 +728,10 @@ public partial class MainForm : Form
             ? "order"
             : string.Join("_", oid.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.None));
 
-        using (var frm = new XmlPreviewForm(xml, products.Count, baseName + ".xml"))
+        // Add "order_" prefix
+        string fileName = $"order_{baseName}.xml";
+
+        using (var frm = new XmlPreviewForm(xml, products.Count, fileName))
             frm.ShowDialog(this);
 
         Log($"\u0418\u0442\u043e\u0433: XML \u0441\u0444\u043e\u0440\u043c\u0438\u0440\u043e\u0432\u0430\u043d, \u043f\u043e\u0437\u0438\u0446\u0438\u0439 {products.Count}, \u043e\u0448\u0438\u0431\u043e\u043a XSD: {schemaErrors.Count}, \u043e\u0448\u0438\u0431\u043e\u043a \u0432\u0432\u043e\u0434\u0430: {errors.Count}");
@@ -1003,4 +1020,90 @@ public partial class MainForm : Form
         _openBtn.Enabled = true;
         _openCsvBtn.Visible = true;
     }
+
+    private void ProcessFiles(string[] pdfPaths)
+    {
+        var allValues = new List<string>();
+        int totalPages = 0, totalDecoded = 0, totalFailed = 0;
+        var sw = Stopwatch.StartNew();
+
+        _openBtn.Enabled = false;
+        _openCsvBtn.Visible = false;
+        _statusLabel.Text = "\u041e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0430...";
+        _statusLabel.ForeColor = Color.Orange;
+        _logBox.Clear();
+        _logBox.AppendText($"PDF файлов: {pdfPaths.Length}\r\n");
+        Application.DoEvents();
+
+        foreach (var pdfPath in pdfPaths)
+        {
+            if (!File.Exists(pdfPath))
+            {
+                _logBox.AppendText($"Файл не найден: {Path.GetFileName(pdfPath)}\r\n");
+                continue;
+            }
+
+            _logBox.AppendText($"Обработка: {Path.GetFileName(pdfPath)}\r\n");
+            Application.DoEvents();
+
+            Decoder.DecodeResult res;
+            try
+            {
+                res = Decoder.DecodeFile(pdfPath);
+            }
+            catch (Exception ex)
+            {
+                _logBox.AppendText($"\r\nERROR ({Path.GetFileName(pdfPath)}): {ex.Message}\r\n");
+                continue;
+            }
+
+            totalPages += res.Pages;
+            totalDecoded += res.Decoded;
+            totalFailed += res.Failed;
+            allValues.AddRange(res.Values);
+
+            _logBox.AppendText($"  Страниц: {res.Pages}, декодировано: {res.Decoded}, ошибок: {res.Failed}\r\n");
+        }
+
+        sw.Stop();
+
+        string csvName = $"combined_{DateTime.Now:yyyyMMdd_HHmmss}.csv";
+        string csvPath = Path.Combine(Path.GetDirectoryName(pdfPaths[0]) ?? "", csvName);
+
+        try
+        {
+            File.WriteAllText(csvPath, string.Join("\n", allValues), new UTF8Encoding(false));
+        }
+        catch (Exception ex)
+        {
+            _statusLabel.Text = "\u041e\u0448\u0438\u0431\u043a\u0430 \u0437\u0430\u043f\u0438\u0441\u0438";
+            _statusLabel.ForeColor = Color.Red;
+            _logBox.AppendText($"\r\nSAVE ERROR: {ex.Message}\r\n");
+            _openBtn.Enabled = true;
+            _openCsvBtn.Visible = false;
+            return;
+        }
+
+        _lastCsvPath = csvPath;
+
+        _statusLabel.Text = $"\u0424\u0430\u0439\u043b\u043e\u0432: {pdfPaths.Length}, строк: {totalPages}, декодировано: {totalDecoded}, ошибок: {totalFailed}";
+        _statusLabel.ForeColor = totalFailed == 0 ? Color.LightGreen : Color.Yellow;
+
+        _logBox.AppendText($"\r\nИтог: файлов={pdfPaths.Length}, строк={totalPages}, декодировано={totalDecoded}, ошибок={totalFailed}\r\n");
+        _logBox.AppendText($"Файл сохранён: {csvName}\r\n");
+        _logBox.AppendText($"Время: {sw.ElapsedMilliseconds} мс\r\n");
+        _logBox.AppendText(new string('-', 40) + "\r\n");
+
+        int showCount = Math.Min(10, allValues.Count);
+        for (int i = 0; i < showCount; i++)
+        {
+            _logBox.AppendText($"[{i + 1}] {allValues[i]}\r\n");
+        }
+        if (allValues.Count > showCount)
+            _logBox.AppendText($"... (ещё {allValues.Count - showCount})\r\n");
+
+        _openBtn.Enabled = true;
+        _openCsvBtn.Visible = true;
+    }
 }
+

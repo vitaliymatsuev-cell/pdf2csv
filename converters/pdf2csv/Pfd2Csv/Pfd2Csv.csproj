@@ -18,6 +18,7 @@
     <None Include="..\заказ_кодов_маркировки.xsd" Link="oms_order.xsd" CopyToOutputDirectory="PreserveNewest" />
     <None Include="template_ids.csv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="INN.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="version.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
