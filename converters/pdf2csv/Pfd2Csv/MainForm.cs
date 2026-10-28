@@ -346,6 +346,15 @@ public partial class MainForm : Form
                         cb.Text = selected.Split('\u2014')[0].Trim();
                     }
                 };
+                // Also clean up on Leave in case user typed or used autocomplete
+                cb.Leave += (s, e) =>
+                {
+                    var text = cb.Text;
+                    if (text.Contains("\u2014"))
+                    {
+                        cb.Text = text.Split('\u2014')[0].Trim();
+                    }
+                };
                 panel.Controls.Add(cb);
 
                 var btnEdit = new Button
