@@ -22,6 +22,7 @@ public partial class MainForm : Form
     private readonly CheckBox _zeroGtinBox;
     private readonly CheckBox _ncCheckBox;
     private readonly Button _genXmlBtn;
+    private readonly Button _updateBtn;
     private readonly GroupBox _fieldsBox;
     private readonly Label _templateIdHint;
     private readonly Dictionary<string, Control> _fieldControls = new();
@@ -262,6 +263,20 @@ public partial class MainForm : Form
         };
         _toolTip.SetToolTip(_ncCheckBox, "\u041f\u0440\u043e\u0438\u0437\u0432\u0435\u0441\u0442\u0438 \u043f\u043e\u0438\u0441\u043a \u0438 \u0437\u0430\u043f\u043e\u043b\u043d\u0438\u0442\u044c \u041f\u0425 \u0438\u0437 \u041d\u0430\u0446\u0438\u043e\u043d\u0430\u043b\u044c\u043d\u043e\u0433\u043e \u041a\u0430\u0442\u0430\u043b\u043e\u0433\u0430");
 
+        _updateBtn = new Button
+        {
+            Text = "\u041f\u043e\u0438\u0441\u043a \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439",
+            Width = 160,
+            Height = 28,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(41, 128, 185),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+            Cursor = Cursors.Hand,
+            Margin = new Padding(6, 0, 0, 0)
+        };
+        _updateBtn.Click += OnUpdateClick;
+
         var idRow = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -275,6 +290,7 @@ public partial class MainForm : Form
         idRow.Controls.Add(_zeroGtinBox);
         idRow.Controls.Add(_ncCheckBox);
         idRow.Controls.Add(_genXmlBtn);
+        idRow.Controls.Add(_updateBtn);
 
         _inputBox = new TextBox
         {
@@ -1289,6 +1305,113 @@ public partial class MainForm : Form
         }
 
         File.WriteAllText(csvPath, string.Join("\n", outputLines), new UTF8Encoding(false));
+    }
+
+    private async void OnUpdateClick(object? sender, EventArgs e)
+    {
+        _updateBtn.Enabled = false;
+        _updateBtn.Text = "\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430...";
+        _logBox.AppendText("\r\n\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439...\r\n");
+
+        try
+        {
+            string versionUrl = "ftp://maksto.ucoz.ua/uploads/Pfd2Csv/version.txt";
+            string zipUrl = "ftp://maksto.ucoz.ua/uploads/Pfd2Csv/Pfd2Csv_latest.zip";
+
+            // Get current version
+            string currentVersion = "0.0.008";
+            var versionPath = Path.Combine(AppContext.BaseDirectory, "version.txt");
+            if (File.Exists(versionPath))
+                currentVersion = File.ReadAllText(versionPath).Trim();
+
+            // Fetch remote version
+            string remoteVersion;
+            using (var ftpClient = new HttpClient())
+            {
+                ftpClient.DefaultRequestHeaders.Add("User-Agent", "Pfd2Csv-Updater");
+                remoteVersion = await ftpClient.GetStringAsync(versionUrl);
+                remoteVersion = remoteVersion.Trim().TrimEnd('\r', '\n');
+            }
+
+            _logBox.AppendText($"\u0422\u0435\u043a\u0443\u0449\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f: {currentVersion}\r\n");
+            _logBox.AppendText($"\u0414\u043e\u0441\u0442\u0443\u043f\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f: {remoteVersion}\r\n");
+
+            if (CompareVersions(remoteVersion, currentVersion) <= 0)
+            {
+                _logBox.AppendText("\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439 \u043d\u0435\u0442.\r\n");
+                MessageBox.Show("\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439 \u043d\u0435\u0442.", "\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            _logBox.AppendText($"\u041d\u0430\u0439\u0434\u0435\u043d\u043e \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435: {currentVersion} \u2192 {remoteVersion}\r\n");
+            _logBox.AppendText("\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0430\u0440\u0445\u0438\u0432\u0430...\r\n");
+
+            string tempZip = Path.Combine(Path.GetTempPath(), "Pfd2Csv_update.zip");
+            using (var ftpClient = new HttpClient())
+            {
+                var zipBytes = await ftpClient.GetByteArrayAsync(zipUrl);
+                await File.WriteAllBytesAsync(tempZip, zipBytes);
+            }
+
+            _logBox.AppendText($"\u0410\u0440\u0445\u0438\u0432 \u0441\u043a\u0430\u0447\u0430\u043d: {tempZip}\r\n");
+            _logBox.AppendText("\u0420\u0430\u0441\u043f\u0430\u043a\u043e\u0432\u043a\u0430...\r\n");
+
+            string extractDir = Path.Combine(Path.GetTempPath(), "Pfd2Csv_update");
+            if (Directory.Exists(extractDir))
+                Directory.Delete(extractDir, true);
+            Directory.CreateDirectory(extractDir);
+
+            System.IO.Compression.ZipFile.ExtractToDirectory(tempZip, extractDir, true);
+
+            _logBox.AppendText("\u0417\u0430\u043c\u0435\u043d\u0430 \u0444\u0430\u0439\u043b\u043e\u0432...\r\n");
+
+            string appDir = AppContext.BaseDirectory;
+            foreach (var file in Directory.GetFiles(extractDir, "*", SearchOption.AllDirectories))
+            {
+                string relPath = Path.GetRelativePath(extractDir, file);
+                string destPath = Path.Combine(appDir, relPath);
+                string? destDir = Path.GetDirectoryName(destPath);
+                if (!string.IsNullOrEmpty(destDir) && !Directory.Exists(destDir))
+                    Directory.CreateDirectory(destDir);
+                File.Copy(file, destPath, true);
+            }
+
+            _logBox.AppendText("\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435 \u0443\u0441\u043f\u0435\u0448\u043d\u043e \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u043e!\r\n");
+            _logBox.AppendText("\u041f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u043a \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b...\r\n");
+
+            MessageBox.Show($"\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435 \u0434\u043e \u0432\u0435\u0440\u0441\u0438\u0438 {remoteVersion} \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u043e.\u041f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u0430 \u0431\u0443\u0434\u0435\u0442 \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u0449\u0435\u043d\u0430.", "\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+            // Restart app
+            var exePath = Process.GetCurrentProcess().MainModule?.FileName;
+            if (!string.IsNullOrEmpty(exePath))
+            {
+                Process.Start(new ProcessStartInfo(exePath) { UseShellExecute = true });
+            }
+            Environment.Exit(0);
+        }
+        catch (Exception ex)
+        {
+            _logBox.AppendText($"\u041e\u0448\u0438\u0431\u043a\u0430 \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u044f: {ex.Message}\r\n");
+            MessageBox.Show($"\u041e\u0448\u0438\u0431\u043a\u0430: {ex.Message}", "\u041e\u0448\u0438\u0431\u043a\u0430", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _updateBtn.Enabled = true;
+            _updateBtn.Text = "\u041f\u043e\u0438\u0441\u043a \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439";
+        }
+    }
+
+    private static int CompareVersions(string v1, string v2)
+    {
+        var p1 = v1.Split('.').Select(int.Parse).ToArray();
+        var p2 = v2.Split('.').Select(int.Parse).ToArray();
+        for (int i = 0; i < Math.Max(p1.Length, p2.Length); i++)
+        {
+            int n1 = i < p1.Length ? p1[i] : 0;
+            int n2 = i < p2.Length ? p2[i] : 0;
+            if (n1 != n2) return n1.CompareTo(n2);
+        }
+        return 0;
     }
 }
 
