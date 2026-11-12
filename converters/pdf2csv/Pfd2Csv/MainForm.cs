@@ -20,10 +20,11 @@ public partial class MainForm : Form
     private readonly TextBox _inputBox;
     private readonly CtrlEditComboBox _templateIdCombo;
     private bool _templateIdsEdited = false;
+    private bool _pxValuesEdited = false;
     private readonly List<(string Id, string Group, string Name)> _templateList = new();
     private readonly CheckBox _zeroGtinBox;
     private readonly CheckBox _ncCheckBox;
-    private readonly ComboBox _pxValueCombo;
+    private readonly CtrlEditComboBox _pxValueCombo;
     private readonly Button _genXmlBtn;
     private readonly Button _updateBtn;
     private readonly GroupBox _fieldsBox;
@@ -269,7 +270,7 @@ public partial class MainForm : Form
         };
         _toolTip.SetToolTip(_ncCheckBox, "\u041f\u0440\u043e\u0438\u0437\u0432\u0435\u0441\u0442\u0438 \u043f\u043e\u0438\u0441\u043a \u0438 \u0437\u0430\u043f\u043e\u043b\u043d\u0438\u0442\u044c \u041f\u0425 \u0438\u0437 \u041d\u0430\u0446\u0438\u043e\u043d\u0430\u043b\u044c\u043d\u043e\u0433\u043e \u041a\u0430\u0442\u0430\u043b\u043e\u0433\u0430");
 
-        _pxValueCombo = new ComboBox
+        _pxValueCombo = new CtrlEditComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 45,
@@ -277,7 +278,9 @@ public partial class MainForm : Form
             Font = new Font("Consolas", 9.5f),
             Margin = new Padding(4, 3, 0, 0)
         };
-        _toolTip.SetToolTip(_pxValueCombo, "\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e \u0432 \u0443\u043f\u0430\u043a\u043e\u0432\u043a\u0435");
+        // Ctrl + Left click opens px_values.txt for editing
+        _pxValueCombo.OnCtrlClick = OpenPxValuesFile;
+        _toolTip.SetToolTip(_pxValueCombo, "\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e \u0432 \u0443\u043f\u0430\u043a\u043e\u0432\u043a\u0435\r\nCtrl+\u041b\u041a\u041c \u2014 \u043e\u0442\u043a\u0440\u044b\u0442\u044c px_values.txt \u0434\u043b\u044f \u0440\u0435\u0434\u0430\u043a\u0442\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u044f");
         LoadPxValues();
 
         _updateBtn = new Button
@@ -477,7 +480,7 @@ public partial class MainForm : Form
 
         LoadTemplateList();
 
-        // Reload template list when returning to the app after editing template_ids.csv
+        // Reload lists when returning to the app after editing list files
         Activated += (_, _) =>
         {
             if (_templateIdsEdited)
@@ -485,6 +488,12 @@ public partial class MainForm : Form
                 _templateIdsEdited = false;
                 LoadTemplateList();
                 Log("Список templateId перезагружен из template_ids.csv");
+            }
+            if (_pxValuesEdited)
+            {
+                _pxValuesEdited = false;
+                LoadPxValues();
+                Log("Список ПХ перезагружен из px_values.txt");
             }
         };
 
@@ -1367,6 +1376,18 @@ public partial class MainForm : Form
     }
 
     private static string PxValuesFileName => "px_values.txt";
+
+    private void OpenPxValuesFile()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, PxValuesFileName);
+        if (!File.Exists(path))
+        {
+            MessageBox.Show("\u0424\u0430\u0439\u043b px_values.txt \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d.", "Pfd2Csv", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        _pxValuesEdited = true;
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch { }
+    }
 
     private void LoadPxValues()
     {
