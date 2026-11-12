@@ -18,8 +18,7 @@ public partial class MainForm : Form
     private readonly TextBox _logBox;
     private readonly Panel _inputPanel;
     private readonly TextBox _inputBox;
-    private readonly ComboBox _templateIdCombo;
-    private readonly Button _templateIdEditBtn;
+    private readonly CtrlEditComboBox _templateIdCombo;
     private bool _templateIdsEdited = false;
     private readonly List<(string Id, string Group, string Name)> _templateList = new();
     private readonly CheckBox _zeroGtinBox;
@@ -224,7 +223,7 @@ public partial class MainForm : Form
         };
         _genXmlBtn.Click += OnGenerateXmlClick;
 
-        _templateIdCombo = new ComboBox
+        _templateIdCombo = new CtrlEditComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 115,
@@ -241,18 +240,9 @@ public partial class MainForm : Form
                 UpdateTemplateHint();
             }
         };
-
-        _templateIdEditBtn = new Button
-        {
-            Text = "\u270F",
-            Width = 26,
-            Height = 26,
-            Font = new Font("Segoe UI", 9f),
-            FlatStyle = FlatStyle.Flat,
-            Margin = new Padding(2, 3, 0, 0)
-        };
-        _toolTip.SetToolTip(_templateIdEditBtn, "\u041e\u0442\u043a\u0440\u044b\u0442\u044c template_ids.csv \u0434\u043b\u044f \u0440\u0435\u0434\u0430\u043a\u0442\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u044f");
-        _templateIdEditBtn.Click += (_, _) => OpenTemplateIdsFile();
+        // Ctrl + Left click opens template_ids.csv for editing
+        _templateIdCombo.OnCtrlClick = OpenTemplateIdsFile;
+        _toolTip.SetToolTip(_templateIdCombo, "Ctrl+\u041b\u041a\u041c \u2014 \u043e\u0442\u043a\u0440\u044b\u0442\u044c template_ids.csv \u0434\u043b\u044f \u0440\u0435\u0434\u0430\u043a\u0442\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u044f");
 
         _templateIdHint = new Label
         {
@@ -293,7 +283,7 @@ public partial class MainForm : Form
         _updateBtn = new Button
         {
             Text = "Update",
-            Width = 120,
+            Width = 60,
             Height = 28,
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(41, 128, 185),
@@ -314,7 +304,6 @@ public partial class MainForm : Form
         };
         idRow.Controls.Add(_templateIdHint);
         idRow.Controls.Add(_templateIdCombo);
-        idRow.Controls.Add(_templateIdEditBtn);
         idRow.Controls.Add(_zeroGtinBox);
         idRow.Controls.Add(_ncCheckBox);
         idRow.Controls.Add(_pxValueCombo);
@@ -395,7 +384,7 @@ public partial class MainForm : Form
                     Margin = new Padding(0),
                     Padding = new Padding(0)
                 };
-                var cb = new ComboBox
+                var cb = new CtrlEditComboBox
                 {
                     Width = 150,
                     DropDownStyle = ComboBoxStyle.DropDown,
@@ -426,18 +415,9 @@ public partial class MainForm : Form
                 };
                 panel.Controls.Add(cb);
 
-                var btnEdit = new Button
-                {
-                    Text = "\u270F",
-                    Width = 26,
-                    Height = 26,
-                    Font = new Font("Segoe UI", 9f),
-                    FlatStyle = FlatStyle.Flat,
-                    Margin = new Padding(2, 0, 0, 0)
-                };
-                _toolTip.SetToolTip(btnEdit, "Открыть INN.txt для редактирования");
-                btnEdit.Click += (_, _) => OpenInnFile();
-                panel.Controls.Add(btnEdit);
+                // Ctrl + Left click opens INN.txt for editing
+                cb.OnCtrlClick = OpenInnFile;
+                _toolTip.SetToolTip(cb, "Ctrl+\u041b\u041a\u041c \u2014 \u043e\u0442\u043a\u0440\u044b\u0442\u044c INN.txt \u0434\u043b\u044f \u0440\u0435\u0434\u0430\u043a\u0442\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u044f");
                 ctl = panel;
             }
             else if (options.Length > 0)
@@ -573,7 +553,14 @@ public partial class MainForm : Form
             return;
         }
 
-        foreach (string raw in File.ReadLines(path, Encoding.UTF8))
+        List<string> lines = ReadLinesShared(path);
+        if (lines.Count == 0)
+        {
+            _logBox.AppendText("\r\n\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c template_ids.csv (\u0444\u0430\u0439\u043b \u043c\u043e\u0436\u0435\u0442 \u0431\u044b\u0442\u044c \u043e\u0442\u043a\u0440\u044b\u0442 \u0432 \u0440\u0435\u0434\u0430\u043a\u0442\u043e\u0440\u0435)\r\n");
+            return;
+        }
+
+        foreach (string raw in lines)
         {
             string line = raw.Trim();
             if (line.Length == 0)
@@ -652,11 +639,28 @@ public partial class MainForm : Form
     {
         string path = Path.Combine(AppContext.BaseDirectory, "INN.txt");
         if (!File.Exists(path)) return;
-        foreach (var line in File.ReadAllLines(path, Encoding.UTF8))
+        foreach (var line in ReadLinesShared(path))
         {
             var parts = line.Split(';', 2);
             if (parts.Length == 2 && parts[0].Trim().Length > 0)
                 _innList.Add((parts[0].Trim(), parts[1].Trim()));
+        }
+    }
+
+    /// <summary>
+    /// Reads lines with shared access - the file may be open in an editor (Excel/Notepad).
+    /// </summary>
+    private static List<string> ReadLinesShared(string path)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var sr = new StreamReader(fs, Encoding.UTF8);
+            return sr.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        }
+        catch
+        {
+            return new List<string>();
         }
     }
 
@@ -895,6 +899,40 @@ public partial class MainForm : Form
     private sealed record Opt(string Value, string Desc)
     {
         public override string ToString() => Desc.Length == 0 ? Value : $"{Value} \u2014 {Desc}";
+    }
+
+    /// <summary>
+    /// ComboBox that triggers OnCtrlClick on Ctrl + Left Mouse click
+    /// (instead of opening the dropdown list).
+    /// </summary>
+    private sealed class CtrlEditComboBox : ComboBox
+    {
+        private const int WM_LBUTTONDOWN = 0x0201;
+
+        public Action? OnCtrlClick { get; set; }
+
+        public CtrlEditComboBox()
+        {
+            // For DropDownStyle.DropDown the click goes to the internal Edit control,
+            // so MouseDown (bubbled) is the only way to catch it.
+            MouseDown += (_, e) =>
+            {
+                if (e.Button == MouseButtons.Left && (ModifierKeys & Keys.Control) == Keys.Control)
+                    OnCtrlClick?.Invoke();
+            };
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            // For DropDownStyle.DropDownList the click goes to the ComboBox itself.
+            // Swallow the message so the dropdown list does not open.
+            if (m.Msg == WM_LBUTTONDOWN && (ModifierKeys & Keys.Control) == Keys.Control)
+            {
+                OnCtrlClick?.Invoke();
+                return;
+            }
+            base.WndProc(ref m);
+        }
     }
 
     private static readonly Dictionary<string, string> OptDesc = new()
@@ -1337,18 +1375,11 @@ public partial class MainForm : Form
 
         if (File.Exists(path))
         {
-            try
+            foreach (var raw in ReadLinesShared(path))
             {
-                foreach (var raw in File.ReadAllLines(path, Encoding.UTF8))
-                {
-                    string v = raw.Trim();
-                    if (v.Length > 0 && !v.StartsWith("#"))
-                        values.Add(v);
-                }
-            }
-            catch
-            {
-                // fall back to defaults
+                string v = raw.Trim();
+                if (v.Length > 0 && !v.StartsWith("#"))
+                    values.Add(v);
             }
         }
 
