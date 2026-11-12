@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -19,12 +20,14 @@ public partial class MainForm : Form
     private readonly ComboBox _templateIdCombo;
     private readonly List<(string Id, string Group, string Name)> _templateList = new();
     private readonly CheckBox _zeroGtinBox;
+    private readonly CheckBox _ncCheckBox;
     private readonly Button _genXmlBtn;
     private readonly GroupBox _fieldsBox;
     private readonly Label _templateIdHint;
     private readonly Dictionary<string, Control> _fieldControls = new();
     private readonly List<(string Inn, string Supplier)> _innList = new();
     private readonly ToolTip _toolTip = new();
+    private readonly HttpClient _httpClient;
     private string _lastCsvPath = "";
 
     private static readonly string[] ProductGroups =
@@ -142,6 +145,13 @@ public partial class MainForm : Form
 
         LoadInnList();
 
+        _httpClient = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(60)
+        };
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        _httpClient.DefaultRequestHeaders.Add("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7");
+
         _titleLabel = new Label
         {
             Text = "PDF \u2192 CSV \u043a\u043e\u043d\u0432\u0435\u0440\u0442\u0435\u0440 DataMatrix",
@@ -243,6 +253,15 @@ public partial class MainForm : Form
             Margin = new Padding(14, 7, 0, 0)
         };
 
+        _ncCheckBox = new CheckBox
+        {
+            Text = "\u0421\u0432\u0435\u0440\u043a\u0430 \u0441 \u041d\u0426",
+            AutoSize = true,
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+            Margin = new Padding(14, 7, 0, 0)
+        };
+        _toolTip.SetToolTip(_ncCheckBox, "\u041f\u0440\u043e\u0438\u0437\u0432\u0435\u0441\u0442\u0438 \u043f\u043e\u0438\u0441\u043a \u0438 \u0437\u0430\u043f\u043e\u043b\u043d\u0438\u0442\u044c \u041f\u0425 \u0438\u0437 \u041d\u0430\u0446\u0438\u043e\u043d\u0430\u043b\u044c\u043d\u043e\u0433\u043e \u041a\u0430\u0442\u0430\u043b\u043e\u0433\u0430");
+
         var idRow = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -254,6 +273,7 @@ public partial class MainForm : Form
         idRow.Controls.Add(_templateIdHint);
         idRow.Controls.Add(_templateIdCombo);
         idRow.Controls.Add(_zeroGtinBox);
+        idRow.Controls.Add(_ncCheckBox);
         idRow.Controls.Add(_genXmlBtn);
 
         _inputBox = new TextBox
@@ -448,15 +468,15 @@ public partial class MainForm : Form
                 : DragDropEffects.None;
         };
 
-        DragDrop += (_, e) =>
+        DragDrop += async (_, e) =>
         {
             var files = e.Data?.GetData(DataFormats.FileDrop) as string[];
             if (files is { Length: > 0 })
-                ProcessFiles(files);
+                await ProcessFiles(files);
         };
     }
 
-    private void OnOpenClick(object? sender, EventArgs e)
+    private async void OnOpenClick(object? sender, EventArgs e)
     {
         using var dlg = new OpenFileDialog
         {
@@ -465,7 +485,7 @@ public partial class MainForm : Form
             Multiselect = true
         };
         if (dlg.ShowDialog() == DialogResult.OK)
-            ProcessFiles(dlg.FileNames);
+            await ProcessFiles(dlg.FileNames);
     }
 
     private void OnOpenCsvClick(object? sender, EventArgs e)
@@ -957,7 +977,7 @@ public partial class MainForm : Form
         return sb.ToString();
     }
 
-    private void ProcessFile(string pdfPath)
+    private async Task ProcessFile(string pdfPath)
     {
         if (!File.Exists(pdfPath))
         {
@@ -995,7 +1015,7 @@ public partial class MainForm : Form
         string csvPath = Path.ChangeExtension(pdfPath, ".csv");
         try
         {
-            File.WriteAllText(csvPath, string.Join("\n", res.Values), new UTF8Encoding(false));
+            await ProcessDecodedValuesAsync(res, csvPath, Path.GetFileName(pdfPath));
         }
         catch (Exception ex)
         {
@@ -1030,7 +1050,7 @@ public partial class MainForm : Form
         _openCsvBtn.Visible = true;
     }
 
-    private void ProcessFiles(string[] pdfPaths)
+    private async Task ProcessFiles(string[] pdfPaths)
     {
         var allValues = new List<string>();
         int totalPages = 0, totalDecoded = 0, totalFailed = 0;
@@ -1069,7 +1089,23 @@ public partial class MainForm : Form
             totalPages += res.Pages;
             totalDecoded += res.Decoded;
             totalFailed += res.Failed;
-            allValues.AddRange(res.Values);
+
+            // Process each file with NC check if enabled
+            string tempCsvName = $"temp_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.csv";
+            string tempCsvPath = Path.Combine(Path.GetDirectoryName(pdfPath) ?? "", tempCsvName);
+            await ProcessDecodedValuesAsync(res, tempCsvPath, Path.GetFileName(pdfPath));
+
+            // Read back the processed values
+            if (File.Exists(tempCsvPath))
+            {
+                var lines = File.ReadAllLines(tempCsvPath, new UTF8Encoding(false));
+                allValues.AddRange(lines);
+                File.Delete(tempCsvPath);
+            }
+            else
+            {
+                allValues.AddRange(res.Values);
+            }
 
             _logBox.AppendText($"  Страниц: {res.Pages}, декодировано: {res.Decoded}, ошибок: {res.Failed}\r\n");
         }
@@ -1113,6 +1149,146 @@ public partial class MainForm : Form
 
         _openBtn.Enabled = true;
         _openCsvBtn.Visible = true;
+    }
+
+    // National Catalog helper class
+    private sealed class NationalCatalogClient
+    {
+        private readonly HttpClient _http;
+        private readonly Action<string> _log;
+
+        public NationalCatalogClient(HttpClient http, Action<string> log)
+        {
+            _http = http;
+            _log = log;
+        }
+
+        private readonly Dictionary<string, string> _cache = new();
+
+        public async Task<string?> GetMaxValueAsync(string gtin)
+        {
+            if (_cache.TryGetValue(gtin, out var cached))
+                return cached;
+
+            try
+            {
+                // Search for GTIN
+                string searchUrl = $"https://xn----7sbabas4ajkhfocclk9d3cvfsa.xn--p1ai/search/?q={gtin}&type=goods";
+                string searchHtml;
+                try
+                {
+                    searchHtml = await _http.GetStringAsync(searchUrl);
+                }
+                catch (Exception ex)
+                {
+                    _log($"\u041e\u0448\u0438\u0431\u043a\u0430 \u043f\u043e\u0438\u0441\u043a\u0430 \u043d\u0430\u0446\u043a\u0430\u0442\u0430\u043b\u043e\u0433\u0430 \u0434\u043b\u044f GTIN {gtin}: {ex.Message}");
+                    return null;
+                }
+
+                // Extract product links: <a href=".../product/..."> with class="link-gray"
+                var productLinks = Regex.Matches(searchHtml, @"<a\s+href=""([^""]*/product/[^""]+)""\s+class=""link-gray""")
+                    .Cast<Match>()
+                    .Select(m => m.Groups[1].Value)
+                    .ToList();
+
+                if (productLinks.Count == 0)
+                {
+                    _log($"\u041d\u0430\u0446\u043a\u0430\u0442\u0430\u043b\u043e\u0433: GTIN {gtin} \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d");
+                    _cache[gtin] = "";
+                    return null;
+                }
+
+                // Prefer link starting with /product/{gtin} (without leading zeros)
+                string productUrl = productLinks.FirstOrDefault(l => l.Contains($"/product/{gtin}"))
+                                  ?? productLinks.First();
+                productUrl = productUrl.StartsWith("http") ? productUrl : $"https://xn----7sbabas4ajkhfocclk9d3cvfsa.xn--p1ai{productUrl}";
+
+                // Fetch product page
+                string productHtml;
+                try
+                {
+                    productHtml = await _http.GetStringAsync(productUrl);
+                }
+                catch (Exception ex)
+                {
+                    _log($"\u041e\u0448\u0438\u0431\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0438 \u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0438 {productUrl}: {ex.Message}");
+                    _cache[gtin] = "";
+                    return null;
+                }
+
+                // Parse table: <th>...</th>\s*<td>...</td>
+                var rows = Regex.Matches(productHtml, @"<th[^>]*>(.*?)</th>\s*<td[^>]*>(.*?)</td>", RegexOptions.Singleline);
+                foreach (Match row in rows.Cast<Match>())
+                {
+                    string th = Regex.Replace(row.Groups[1].Value, @"<[^>]+>", "").Trim();
+                    string td = Regex.Replace(row.Groups[2].Value, @"<[^>]+>", "").Trim();
+
+                    if (th.Contains("\u041c\u0430\u043a\u0441\u0438\u043c\u0430\u043b\u044c\u043d\u043e\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435") &&
+                        th.Contains("\u043d\u043e\u043c\u0438\u043d\u0430\u043b\u044c\u043d\u043e\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435"))
+                    {
+                        var value = td.Trim();
+                        _cache[gtin] = value;
+                        return value;
+                    }
+                }
+
+                _log($"\u041f\u043e\u043b\u0435 'Максимальное значение переменной или номинальное значение фиксированной характеристики' \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e \u0434\u043b\u044f GTIN {gtin}");
+                _cache[gtin] = "";
+                return null;
+            }
+            finally
+            {
+                await Task.Delay(1000); // 1 sec delay between requests
+            }
+        }
+    }
+
+    // Helper to extract GTIN from DataMatrix string
+    private static string? ExtractGtin(string dataMatrix)
+    {
+        // Format: 01{14 digits}21...
+        var match = Regex.Match(dataMatrix, @"^01(\d{14})");
+        if (match.Success)
+            return match.Groups[1].Value;
+
+        // Fallback: first 14-digit sequence
+        match = Regex.Match(dataMatrix, @"(\d{14})");
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    private async Task ProcessDecodedValuesAsync(Decoder.DecodeResult res, string csvPath, string pdfName)
+    {
+        if (!_ncCheckBox.Checked)
+        {
+            File.WriteAllText(csvPath, string.Join("\n", res.Values), new UTF8Encoding(false));
+            return;
+        }
+
+        var client = new NationalCatalogClient(_httpClient, msg => _logBox.AppendText(msg + "\r\n"));
+        var outputLines = new List<string>();
+
+        foreach (var val in res.Values)
+        {
+            string line = val;
+            string? gtin = ExtractGtin(val);
+            if (gtin != null)
+            {
+                string? maxValue = await client.GetMaxValueAsync(gtin);
+                if (!string.IsNullOrEmpty(maxValue))
+                {
+                    // Append GS (ASCII 29) + "30" + value
+                    line = val + '\u001D' + "30" + maxValue;
+                    _logBox.AppendText($"\u0421\u0432\u0435\u0440\u043a\u0430 \u0441 \u041d\u0426: GTIN {gtin} \u2192 \u041f\u0425={maxValue}\r\n");
+                }
+                else
+                {
+                    _logBox.AppendText($"\u041f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0435\u043d\u0438\u0435: GTIN {gtin} \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d \u0438\u043b\u0438 \u043f\u043e\u043b\u0435 \u043f\u0443\u0441\u0442\u043e\u0435 \u2014 \u0441\u0442\u0440\u043e\u043a\u0430 \u0431\u0435\u0437 \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u0439\r\n");
+                }
+            }
+            outputLines.Add(line);
+        }
+
+        File.WriteAllText(csvPath, string.Join("\n", outputLines), new UTF8Encoding(false));
     }
 }
 
