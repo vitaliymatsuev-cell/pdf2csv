@@ -19,6 +19,8 @@ public partial class MainForm : Form
     private readonly Panel _inputPanel;
     private readonly TextBox _inputBox;
     private readonly ComboBox _templateIdCombo;
+    private readonly Button _templateIdEditBtn;
+    private bool _templateIdsEdited = false;
     private readonly List<(string Id, string Group, string Name)> _templateList = new();
     private readonly CheckBox _zeroGtinBox;
     private readonly CheckBox _ncCheckBox;
@@ -225,7 +227,7 @@ public partial class MainForm : Form
         _templateIdCombo = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = 165,
+            Width = 115,
             Height = 26,
             Font = new Font("Consolas", 9.5f),
             Margin = new Padding(6, 3, 0, 0)
@@ -239,6 +241,18 @@ public partial class MainForm : Form
                 UpdateTemplateHint();
             }
         };
+
+        _templateIdEditBtn = new Button
+        {
+            Text = "\u270F",
+            Width = 26,
+            Height = 26,
+            Font = new Font("Segoe UI", 9f),
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(2, 3, 0, 0)
+        };
+        _toolTip.SetToolTip(_templateIdEditBtn, "\u041e\u0442\u043a\u0440\u044b\u0442\u044c template_ids.csv \u0434\u043b\u044f \u0440\u0435\u0434\u0430\u043a\u0442\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u044f");
+        _templateIdEditBtn.Click += (_, _) => OpenTemplateIdsFile();
 
         _templateIdHint = new Label
         {
@@ -268,18 +282,18 @@ public partial class MainForm : Form
         _pxValueCombo = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = 78,
+            Width = 45,
             Height = 26,
             Font = new Font("Consolas", 9.5f),
             Margin = new Padding(4, 3, 0, 0)
         };
-        _toolTip.SetToolTip(_pxValueCombo, "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u041f\u0425 \u0434\u043b\u044f \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u0438\u044f \u043a \u0441\u0442\u0440\u043e\u043a\u0435 \u0432 \u043a\u0430\u0436\u0434\u0443\u044e \u0441\u0442\u0440\u043e\u043a\u0443 (\u0441\u043f\u0438\u0441\u043e\u043a \u0432 px_values.txt)");
+        _toolTip.SetToolTip(_pxValueCombo, "\u041a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e \u0432 \u0443\u043f\u0430\u043a\u043e\u0432\u043a\u0435");
         LoadPxValues();
 
         _updateBtn = new Button
         {
-            Text = "\u041f\u043e\u0438\u0441\u043a \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439",
-            Width = 160,
+            Text = "Update",
+            Width = 120,
             Height = 28,
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(41, 128, 185),
@@ -300,6 +314,7 @@ public partial class MainForm : Form
         };
         idRow.Controls.Add(_templateIdHint);
         idRow.Controls.Add(_templateIdCombo);
+        idRow.Controls.Add(_templateIdEditBtn);
         idRow.Controls.Add(_zeroGtinBox);
         idRow.Controls.Add(_ncCheckBox);
         idRow.Controls.Add(_pxValueCombo);
@@ -482,6 +497,17 @@ public partial class MainForm : Form
 
         LoadTemplateList();
 
+        // Reload template list when returning to the app after editing template_ids.csv
+        Activated += (_, _) =>
+        {
+            if (_templateIdsEdited)
+            {
+                _templateIdsEdited = false;
+                LoadTemplateList();
+                Log("Список templateId перезагружен из template_ids.csv");
+            }
+        };
+
         SuspendLayout();
         Controls.Add(_logBox);
         Controls.Add(_fieldsBox);
@@ -638,6 +664,18 @@ public partial class MainForm : Form
     {
         string path = Path.Combine(AppContext.BaseDirectory, "INN.txt");
         if (!File.Exists(path)) File.WriteAllText(path, "\u0418\u041d\u041d;\u041f\u043e\u0441\u0442\u0430\u0432\u0449\u0438\u043a" + Environment.NewLine, Encoding.UTF8);
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch { }
+    }
+
+    private void OpenTemplateIdsFile()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "template_ids.csv");
+        if (!File.Exists(path))
+        {
+            MessageBox.Show("\u0424\u0430\u0439\u043b template_ids.csv \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d.", "Pfd2Csv", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        _templateIdsEdited = true;
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch { }
     }
 
@@ -1496,6 +1534,7 @@ start """" ""{Process.GetCurrentProcess().MainModule?.FileName}""
         return 0;
     }
 }
+
 
 
 
