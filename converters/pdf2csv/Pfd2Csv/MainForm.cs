@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
-using System.Net.Http;
+using System.IO.Compression;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -1307,11 +1308,11 @@ public partial class MainForm : Form
         File.WriteAllText(csvPath, string.Join("\n", outputLines), new UTF8Encoding(false));
     }
 
-    private async void OnUpdateClick(object? sender, EventArgs e)
+private async void OnUpdateClick(object? sender, EventArgs e)
     {
         _updateBtn.Enabled = false;
-        _updateBtn.Text = "\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430...";
-        _logBox.AppendText("\r\n\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439...\r\n");
+        _updateBtn.Text = "Проверка...";
+        _logBox.AppendText("\r\nПроверка обновлений...\r\n");
 
         try
         {
@@ -1319,92 +1320,103 @@ public partial class MainForm : Form
             string zipUrl = "ftp://maksto.ucoz.ua/uploads/Pfd2Csv/Pfd2Csv_latest.zip";
 
             // Get current version
-            string currentVersion = "0.0.008";
+            string currentVersion = "0.0.010";
             var versionPath = Path.Combine(AppContext.BaseDirectory, "version.txt");
             if (File.Exists(versionPath))
-                currentVersion = File.ReadAllText(versionPath).Trim();
+                currentVersion = File.ReadAllText(versionPath).Trim('\uFEFF').Trim();
 
-            // Fetch remote version
-            string remoteVersion;
-            using (var ftpClient = new HttpClient())
+            // Fetch remote version using FtpWebRequest (HttpClient doesn't support FTP)
+            string remoteVersion = await Task.Run(() =>
             {
-                ftpClient.DefaultRequestHeaders.Add("User-Agent", "Pfd2Csv-Updater");
-                remoteVersion = await ftpClient.GetStringAsync(versionUrl);
-                remoteVersion = remoteVersion.Trim().TrimEnd('\r', '\n');
-            }
+                var req = (FtpWebRequest)WebRequest.Create(versionUrl);
+                req.Method = WebRequestMethods.Ftp.DownloadFile;
+                req.Credentials = new NetworkCredential("amaksto", "adminn");
+                req.UsePassive = true;
+                req.Timeout = 60000;
+                using var resp = (FtpWebResponse)req.GetResponse();
+                using var sr = new StreamReader(resp.GetResponseStream());
+                return sr.ReadToEnd().Trim('\uFEFF').Trim().TrimEnd('\r', '\n');
+            });
 
-            _logBox.AppendText($"\u0422\u0435\u043a\u0443\u0449\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f: {currentVersion}\r\n");
-            _logBox.AppendText($"\u0414\u043e\u0441\u0442\u0443\u043f\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f: {remoteVersion}\r\n");
+            _logBox.AppendText($"Текущая версия: {currentVersion}\r\n");
+            _logBox.AppendText($"Доступная версия: {remoteVersion}\r\n");
 
             if (CompareVersions(remoteVersion, currentVersion) <= 0)
             {
-                _logBox.AppendText("\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439 \u043d\u0435\u0442.\r\n");
-                MessageBox.Show("\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439 \u043d\u0435\u0442.", "\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _logBox.AppendText("Обновлений нет.\r\n");
+                MessageBox.Show("Обновлений нет.", "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
-            _logBox.AppendText($"\u041d\u0430\u0439\u0434\u0435\u043d\u043e \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435: {currentVersion} \u2192 {remoteVersion}\r\n");
-            _logBox.AppendText("\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0430\u0440\u0445\u0438\u0432\u0430...\r\n");
+            _logBox.AppendText($"Найдено обновление: {currentVersion} \u2192 {remoteVersion}\r\n");
+            _logBox.AppendText("Загрузка архива...\r\n");
 
             string tempZip = Path.Combine(Path.GetTempPath(), "Pfd2Csv_update.zip");
-            using (var ftpClient = new HttpClient())
+            await Task.Run(() =>
             {
-                var zipBytes = await ftpClient.GetByteArrayAsync(zipUrl);
-                await File.WriteAllBytesAsync(tempZip, zipBytes);
-            }
+                var req = (FtpWebRequest)WebRequest.Create(zipUrl);
+                req.Method = WebRequestMethods.Ftp.DownloadFile;
+                req.Credentials = new NetworkCredential("amaksto", "adminn");
+                req.UsePassive = true;
+                req.Timeout = 300000;
+                using var resp = (FtpWebResponse)req.GetResponse();
+                using var stream = resp.GetResponseStream();
+                using var fs = File.Create(tempZip);
+                stream.CopyTo(fs);
+            });
 
-            _logBox.AppendText($"\u0410\u0440\u0445\u0438\u0432 \u0441\u043a\u0430\u0447\u0430\u043d: {tempZip}\r\n");
-            _logBox.AppendText("\u0420\u0430\u0441\u043f\u0430\u043a\u043e\u0432\u043a\u0430...\r\n");
+            _logBox.AppendText($"Архив скачан: {tempZip}\r\n");
+            _logBox.AppendText("Распаковка...\r\n");
 
             string extractDir = Path.Combine(Path.GetTempPath(), "Pfd2Csv_update");
             if (Directory.Exists(extractDir))
                 Directory.Delete(extractDir, true);
             Directory.CreateDirectory(extractDir);
 
-            System.IO.Compression.ZipFile.ExtractToDirectory(tempZip, extractDir, true);
+            await Task.Run(() => System.IO.Compression.ZipFile.ExtractToDirectory(tempZip, extractDir, true));
 
-            _logBox.AppendText("\u0417\u0430\u043c\u0435\u043d\u0430 \u0444\u0430\u0439\u043b\u043e\u0432...\r\n");
+            _logBox.AppendText("Замена файлов (через хелпер)...\r\n");
 
+            // Create helper batch file to replace files after app exits
+            string helperPath = Path.Combine(Path.GetTempPath(), "Pfd2Csv_UpdateHelper.cmd");
             string appDir = AppContext.BaseDirectory;
-            foreach (var file in Directory.GetFiles(extractDir, "*", SearchOption.AllDirectories))
+            string helperContent = $@"@echo off
+timeout /t 10 /nobreak >nul
+xcopy /Y /I /E /H /K /R ""{extractDir}\*"" ""{appDir}"" 2>nul
+start """" ""{Process.GetCurrentProcess().MainModule?.FileName}""
+";
+            await File.WriteAllTextAsync(helperPath, helperContent, new UTF8Encoding(false)); // UTF-8 without BOM for cmd
+
+            _logBox.AppendText("Запуск хелпера и закрытие программы...\r\n");
+
+            MessageBox.Show($"Обновление до версии {remoteVersion} будет установлено после перезапуска.\r\nПрограмма будет автоматически перезапущена.", "Обновление", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+            // Launch helper and exit
+            Process.Start(new ProcessStartInfo
             {
-                string relPath = Path.GetRelativePath(extractDir, file);
-                string destPath = Path.Combine(appDir, relPath);
-                string? destDir = Path.GetDirectoryName(destPath);
-                if (!string.IsNullOrEmpty(destDir) && !Directory.Exists(destDir))
-                    Directory.CreateDirectory(destDir);
-                File.Copy(file, destPath, true);
-            }
-
-            _logBox.AppendText("\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435 \u0443\u0441\u043f\u0435\u0448\u043d\u043e \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u043e!\r\n");
-            _logBox.AppendText("\u041f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u043a \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b...\r\n");
-
-            MessageBox.Show($"\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435 \u0434\u043e \u0432\u0435\u0440\u0441\u0438\u0438 {remoteVersion} \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u043e.\u041f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u0430 \u0431\u0443\u0434\u0435\u0442 \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u0449\u0435\u043d\u0430.", "\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435", MessageBoxButtons.OK, MessageBoxIcon.Information);
-
-            // Restart app
-            var exePath = Process.GetCurrentProcess().MainModule?.FileName;
-            if (!string.IsNullOrEmpty(exePath))
-            {
-                Process.Start(new ProcessStartInfo(exePath) { UseShellExecute = true });
-            }
+                FileName = "cmd.exe",
+                Arguments = $"/c \"{helperPath}\"",
+                UseShellExecute = true,
+                CreateNoWindow = false
+            });
             Environment.Exit(0);
         }
         catch (Exception ex)
         {
-            _logBox.AppendText($"\u041e\u0448\u0438\u0431\u043a\u0430 \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u044f: {ex.Message}\r\n");
-            MessageBox.Show($"\u041e\u0448\u0438\u0431\u043a\u0430: {ex.Message}", "\u041e\u0448\u0438\u0431\u043a\u0430", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _logBox.AppendText($"Ошибка обновления: {ex.Message}\r\n");
+            MessageBox.Show($"Ошибка: {ex.Message}", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
             _updateBtn.Enabled = true;
-            _updateBtn.Text = "\u041f\u043e\u0438\u0441\u043a \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439";
+            _updateBtn.Text = "Поиск обновлений";
         }
     }
 
     private static int CompareVersions(string v1, string v2)
     {
-        var p1 = v1.Split('.').Select(int.Parse).ToArray();
-        var p2 = v2.Split('.').Select(int.Parse).ToArray();
+        var p1 = v1.Trim('\uFEFF').Split('.').Select(int.Parse).ToArray();
+        var p2 = v2.Trim('\uFEFF').Split('.').Select(int.Parse).ToArray();
         for (int i = 0; i < Math.Max(p1.Length, p2.Length); i++)
         {
             int n1 = i < p1.Length ? p1[i] : 0;
@@ -1414,4 +1426,6 @@ public partial class MainForm : Form
         return 0;
     }
 }
+
+
 

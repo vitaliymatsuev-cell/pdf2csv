@@ -1,6 +1,7 @@
-param(
+﻿param(
     [string]$ProjectPath = "C:\WWW_OSPanel\domains\parser.hola\converters\pdf2csv\Pfd2Csv\Pfd2Csv.csproj",
-    [string]$Config = "Release"
+    [string]$Config = "Release",
+    [switch]$Deploy
 )
 
 $versionFile = "C:\WWW_OSPanel\domains\parser.hola\converters\pdf2csv\Pfd2Csv\version.txt"
@@ -45,7 +46,7 @@ if ($versionParts.Length -eq 3) {
 }
 
 # Write new version
-Set-Content $versionFile $newVersion -Encoding UTF8 -NoNewline
+[IO.File]::WriteAllText($versionFile, $newVersion, (New-Object Text.UTF8Encoding($false)))
 Write-Host "New version: $newVersion"
 
 # Copy version.txt to output directory
@@ -53,3 +54,14 @@ $outputDir = "C:\WWW_OSPanel\domains\parser.hola\converters\pdf2csv\Pfd2Csv\bin\
 Copy-Item $versionFile -Destination $outputDir -Force
 
 Write-Host "Version updated and copied to output directory."
+
+# Optional: deploy update package to FTP
+if ($Deploy) {
+    Write-Host ""
+    Write-Host "Deploying to FTP..."
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\deploy_update.ps1"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Deploy failed!"
+        exit 1
+    }
+}
