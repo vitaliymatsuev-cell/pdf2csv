@@ -22,6 +22,7 @@ public partial class MainForm : Form
     private readonly List<(string Id, string Group, string Name)> _templateList = new();
     private readonly CheckBox _zeroGtinBox;
     private readonly CheckBox _ncCheckBox;
+    private readonly ComboBox _pxValueCombo;
     private readonly Button _genXmlBtn;
     private readonly Button _updateBtn;
     private readonly GroupBox _fieldsBox;
@@ -264,6 +265,17 @@ public partial class MainForm : Form
         };
         _toolTip.SetToolTip(_ncCheckBox, "\u041f\u0440\u043e\u0438\u0437\u0432\u0435\u0441\u0442\u0438 \u043f\u043e\u0438\u0441\u043a \u0438 \u0437\u0430\u043f\u043e\u043b\u043d\u0438\u0442\u044c \u041f\u0425 \u0438\u0437 \u041d\u0430\u0446\u0438\u043e\u043d\u0430\u043b\u044c\u043d\u043e\u0433\u043e \u041a\u0430\u0442\u0430\u043b\u043e\u0433\u0430");
 
+        _pxValueCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 78,
+            Height = 26,
+            Font = new Font("Consolas", 9.5f),
+            Margin = new Padding(4, 3, 0, 0)
+        };
+        _toolTip.SetToolTip(_pxValueCombo, "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u041f\u0425 \u0434\u043b\u044f \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u0438\u044f \u043a \u0441\u0442\u0440\u043e\u043a\u0435 \u0432 \u043a\u0430\u0436\u0434\u0443\u044e \u0441\u0442\u0440\u043e\u043a\u0443 (\u0441\u043f\u0438\u0441\u043e\u043a \u0432 px_values.txt)");
+        LoadPxValues();
+
         _updateBtn = new Button
         {
             Text = "\u041f\u043e\u0438\u0441\u043a \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0439",
@@ -290,8 +302,13 @@ public partial class MainForm : Form
         idRow.Controls.Add(_templateIdCombo);
         idRow.Controls.Add(_zeroGtinBox);
         idRow.Controls.Add(_ncCheckBox);
+        idRow.Controls.Add(_pxValueCombo);
         idRow.Controls.Add(_genXmlBtn);
         idRow.Controls.Add(_updateBtn);
+
+        // When "Сверка с НЦ" is checked - hide/disable the manual value dropdown
+        _ncCheckBox.CheckedChanged += (_, _) => UpdatePxComboState();
+        UpdatePxComboState();
 
         _inputBox = new TextBox
         {
@@ -1273,11 +1290,64 @@ public partial class MainForm : Form
         return match.Success ? match.Groups[1].Value : null;
     }
 
+    private static string PxValuesFileName => "px_values.txt";
+
+    private void LoadPxValues()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, PxValuesFileName);
+        var values = new List<string>();
+
+        if (File.Exists(path))
+        {
+            try
+            {
+                foreach (var raw in File.ReadAllLines(path, Encoding.UTF8))
+                {
+                    string v = raw.Trim();
+                    if (v.Length > 0 && !v.StartsWith("#"))
+                        values.Add(v);
+                }
+            }
+            catch
+            {
+                // fall back to defaults
+            }
+        }
+
+        if (values.Count == 0)
+            values = new List<string> { "no", "1", "2", "4", "5", "10", "20", "50", "100" };
+
+        _pxValueCombo.Items.Clear();
+        _pxValueCombo.Items.AddRange(values.Cast<object>().ToArray());
+        _pxValueCombo.SelectedIndex = values.Contains("no") ? values.IndexOf("no") : 0;
+    }
+
+    private void UpdatePxComboState()
+    {
+        bool ncActive = _ncCheckBox.Checked;
+        _pxValueCombo.Enabled = !ncActive;
+        _pxValueCombo.Visible = !ncActive;
+    }
+
     private async Task ProcessDecodedValuesAsync(Decoder.DecodeResult res, string csvPath, string pdfName)
     {
         if (!_ncCheckBox.Checked)
         {
-            File.WriteAllText(csvPath, string.Join("\n", res.Values), new UTF8Encoding(false));
+            // Manual mode: append fixed value from dropdown to every row
+            string pxValue = _pxValueCombo.SelectedItem?.ToString() ?? "no";
+            if (pxValue == "no" || pxValue.Length == 0)
+            {
+                // "no" - leave rows unchanged
+                File.WriteAllText(csvPath, string.Join("\n", res.Values), new UTF8Encoding(false));
+                return;
+            }
+
+            var manualLines = new List<string>();
+            foreach (var val in res.Values)
+                manualLines.Add(val + '\u001D' + "30" + pxValue);
+
+            _logBox.AppendText($"\u0414\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u043e \u041f\u0425={pxValue} \u043a\u043e \u0432\u0441\u0435\u043c \u0441\u0442\u0440\u043e\u043a\u0430\u043c ({manualLines.Count})\r\n");
+            File.WriteAllText(csvPath, string.Join("\n", manualLines), new UTF8Encoding(false));
             return;
         }
 
