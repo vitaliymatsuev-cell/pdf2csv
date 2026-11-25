@@ -37,6 +37,14 @@ public partial class MainForm : Form
     private readonly HttpClient _httpClient;
     private string _lastCsvPath = "";
 
+    // Startup update check: subtle periodic blink of the Update button when a newer build exists
+    private readonly System.Windows.Forms.Timer _updateBlinkTimer = new() { Interval = 2000 };
+    private bool _updateBlinkHighlight;
+    private string _currentVersion = "0.0.010";
+    private static readonly Color UpdateButtonColor = Color.FromArgb(41, 128, 185);
+    private static readonly Color UpdateAvailableColor = Color.FromArgb(46, 125, 50);
+    private static readonly Color UpdateErrorColor = Color.FromArgb(192, 57, 43);
+
     private static readonly string[] ProductGroups =
     {
         "lp", "shoes", "tobacco", "perfumery", "tires", "electronics", "pharma",
@@ -138,10 +146,8 @@ public partial class MainForm : Form
 
     public MainForm()
     {
-        string version = "0.005";
-        var versionPath = Path.Combine(AppContext.BaseDirectory, "version.txt");
-        if (File.Exists(versionPath))
-            version = File.ReadAllText(versionPath).Trim();
+        string version = ReadCurrentVersion();
+        _currentVersion = version;
 
         Text = $"PDF \u2192 CSV v{version}";
         Size = new Size(860, 700);
@@ -550,6 +556,16 @@ public partial class MainForm : Form
             if (files is { Length: > 0 })
                 await ProcessFiles(files);
         };
+
+        _toolTip.SetToolTip(_updateBtn, "\u041f\u0440\u043e\u0432\u0435\u0440\u0438\u0442\u044c \u0438 \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435");
+        _updateBlinkTimer.Tick += (_, _) =>
+        {
+            _updateBlinkHighlight = !_updateBlinkHighlight;
+            _updateBtn.BackColor = _updateBlinkHighlight ? UpdateAvailableColor : UpdateButtonColor;
+        };
+
+        // Check for a newer build on startup - no dialogs, only a subtle button blink
+        Shown += async (_, _) => await CheckForNewVersionOnStartupAsync();
     }
 
     private async void OnOpenClick(object? sender, EventArgs e)
@@ -1515,38 +1531,111 @@ public partial class MainForm : Form
         File.WriteAllText(csvPath, string.Join("\n", outputLines), new UTF8Encoding(false));
     }
 
-private async void OnUpdateClick(object? sender, EventArgs e)
+    private static string ReadCurrentVersion()
     {
+        string versionPath = Path.Combine(AppContext.BaseDirectory, "version.txt");
+        if (!File.Exists(versionPath))
+            return "0.0.010";
+        return File.ReadAllText(versionPath).Trim('\uFEFF').Trim();
+    }
+
+    private static async Task<string> FetchRemoteVersionAsync()
+    {
+        // FtpWebRequest is used because HttpClient does not support ftp://
+        return await Task.Run(() =>
+        {
+            var req = (FtpWebRequest)WebRequest.Create("ftp://maksto.ucoz.ua/uploads/Pfd2Csv/version.txt");
+            req.Method = WebRequestMethods.Ftp.DownloadFile;
+            req.Credentials = new NetworkCredential("amaksto", "adminn");
+            req.UsePassive = true;
+            req.Timeout = 60000;
+            using var resp = (FtpWebResponse)req.GetResponse();
+            using var sr = new StreamReader(resp.GetResponseStream());
+            return sr.ReadToEnd().Trim('\uFEFF').Trim().TrimEnd('\r', '\n');
+        });
+    }
+
+    private static bool IsValidVersion(string version)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+            return false;
+        var parts = version.Trim('\uFEFF').Trim().Split('.');
+        return parts.Length > 0 && parts.All(p => int.TryParse(p, out int n) && n >= 0);
+    }
+
+    private void MarkUpdateCheckFailed()
+    {
+        _updateBlinkTimer.Stop();
+        _updateBlinkHighlight = false;
+        _updateBtn.BackColor = UpdateErrorColor;
+        _toolTip.SetToolTip(_updateBtn, "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u043e\u043b\u0443\u0447\u0438\u0442\u044c \u0438\u043d\u0444\u043e\u0440\u043c\u0430\u0446\u0438\u044e \u043e\u0431 \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0438 \u0441 FTP \u2014 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 Update \u0434\u043b\u044f \u043f\u043e\u0432\u0442\u043e\u0440\u0430");
+    }
+
+    private void StartUpdateBlink(string remoteVersion)
+    {
+        _updateBlinkHighlight = true;
+        _updateBtn.BackColor = UpdateAvailableColor;
+        _toolTip.SetToolTip(_updateBtn, $"\u0414\u043e\u0441\u0442\u0443\u043f\u043d\u0430 \u043d\u043e\u0432\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f v{remoteVersion} \u2014 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 Update");
+        _updateBlinkTimer.Start();
+    }
+
+    private void StopUpdateBlink()
+    {
+        _updateBlinkTimer.Stop();
+        _updateBlinkHighlight = false;
+        _updateBtn.BackColor = UpdateButtonColor;
+        _toolTip.SetToolTip(_updateBtn, "\u041f\u0440\u043e\u0432\u0435\u0440\u0438\u0442\u044c \u0438 \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435");
+    }
+
+    private async Task CheckForNewVersionOnStartupAsync()
+    {
+        try
+        {
+            string remoteVersion = await FetchRemoteVersionAsync();
+            if (!IsValidVersion(remoteVersion))
+            {
+                MarkUpdateCheckFailed();
+                return;
+            }
+            if (CompareVersions(remoteVersion, _currentVersion) > 0)
+                StartUpdateBlink(remoteVersion);
+            else
+                StopUpdateBlink();
+        }
+        catch
+        {
+            // FTP unavailable - show red Update button so the user can retry manually
+            MarkUpdateCheckFailed();
+        }
+    }
+
+    private async void OnUpdateClick(object? sender, EventArgs e)
+    {
+        string originalText = _updateBtn.Text;
+        StopUpdateBlink();
         _updateBtn.Enabled = false;
         _updateBtn.Text = "Проверка...";
         _logBox.AppendText("\r\nПроверка обновлений...\r\n");
 
         try
         {
-            string versionUrl = "ftp://maksto.ucoz.ua/uploads/Pfd2Csv/version.txt";
             string zipUrl = "ftp://maksto.ucoz.ua/uploads/Pfd2Csv/Pfd2Csv_latest.zip";
 
             // Get current version
-            string currentVersion = "0.0.010";
-            var versionPath = Path.Combine(AppContext.BaseDirectory, "version.txt");
-            if (File.Exists(versionPath))
-                currentVersion = File.ReadAllText(versionPath).Trim('\uFEFF').Trim();
+            string currentVersion = _currentVersion;
 
             // Fetch remote version using FtpWebRequest (HttpClient doesn't support FTP)
-            string remoteVersion = await Task.Run(() =>
-            {
-                var req = (FtpWebRequest)WebRequest.Create(versionUrl);
-                req.Method = WebRequestMethods.Ftp.DownloadFile;
-                req.Credentials = new NetworkCredential("amaksto", "adminn");
-                req.UsePassive = true;
-                req.Timeout = 60000;
-                using var resp = (FtpWebResponse)req.GetResponse();
-                using var sr = new StreamReader(resp.GetResponseStream());
-                return sr.ReadToEnd().Trim('\uFEFF').Trim().TrimEnd('\r', '\n');
-            });
+            string remoteVersion = await FetchRemoteVersionAsync();
 
             _logBox.AppendText($"Текущая версия: {currentVersion}\r\n");
             _logBox.AppendText($"Доступная версия: {remoteVersion}\r\n");
+
+            if (!IsValidVersion(remoteVersion))
+            {
+                _logBox.AppendText("Не удалось получить корректную информацию об обновлении.\r\n");
+                MarkUpdateCheckFailed();
+                return;
+            }
 
             if (CompareVersions(remoteVersion, currentVersion) <= 0)
             {
@@ -1611,12 +1700,13 @@ start """" ""{Process.GetCurrentProcess().MainModule?.FileName}""
         catch (Exception ex)
         {
             _logBox.AppendText($"Ошибка обновления: {ex.Message}\r\n");
+            MarkUpdateCheckFailed();
             MessageBox.Show($"Ошибка: {ex.Message}", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
             _updateBtn.Enabled = true;
-            _updateBtn.Text = "Поиск обновлений";
+            _updateBtn.Text = originalText;
         }
     }
 
