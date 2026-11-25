@@ -876,11 +876,9 @@ public partial class MainForm : Form
         frm.ShowDialog(this);
 
         // Use the real path chosen in the Save dialog (if any) so clipboard copy works.
-        _savedFilePath = frm.SavedFilePath.Length > 0
+        ShowSavedStatus(frm.SavedFilePath.Length > 0
             ? frm.SavedFilePath
-            : Path.Combine(AppContext.BaseDirectory, fileName);
-        _saveStatusLabel.Text = $"\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e: {Path.GetFileName(_savedFilePath)}";
-        _saveStatusLabel.Show();
+            : Path.Combine(AppContext.BaseDirectory, fileName));
 
         Log($"\u0418\u0442\u043e\u0433: XML \u0441\u0444\u043e\u0440\u043c\u0438\u0440\u043e\u0432\u0430\u043d, \u043f\u043e\u0437\u0438\u0446\u0438\u0439 {products.Count}, \u043e\u0448\u0438\u0431\u043e\u043a XSD: {schemaErrors.Count}, \u043e\u0448\u0438\u0431\u043e\u043a \u0432\u0432\u043e\u0434\u0430: {errors.Count}");
         Log(new string('-', 40));
@@ -938,6 +936,17 @@ public partial class MainForm : Form
     }
 
     private void Log(string msg) => _logBox.AppendText(msg + "\r\n");
+
+    /// <summary>
+    /// Shows the clickable green bottom label for a saved file (CSV or XML).
+    /// Clicking it copies the full path to the clipboard.
+    /// </summary>
+    private void ShowSavedStatus(string filePath)
+    {
+        _savedFilePath = Path.GetFullPath(filePath);
+        _saveStatusLabel.Text = $"\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e: {Path.GetFileName(_savedFilePath)}";
+        _saveStatusLabel.Show();
+    }
 
     private sealed record Opt(string Value, string Desc)
     {
@@ -1142,6 +1151,7 @@ public partial class MainForm : Form
 
         _openBtn.Enabled = false;
         _openCsvBtn.Visible = false;
+        _saveStatusLabel.Hide();
         _statusLabel.Text = "\u041e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0430...";
         _statusLabel.ForeColor = Color.Orange;
         _logBox.Clear();
@@ -1181,6 +1191,7 @@ public partial class MainForm : Form
         }
 
         _lastCsvPath = csvPath;
+        ShowSavedStatus(csvPath);
 
         _statusLabel.Text = $"\u0421\u0442\u0440\u043e\u043a: {res.Pages} \u0438\u0437 \u043e\u0431\u043d\u0430\u0440\u0443\u0436\u0435\u043d\u043e {res.Decoded}, \u043e\u0448\u0438\u0431\u043e\u043a: {res.Failed}";
         _statusLabel.ForeColor = res.Failed == 0 ? Color.LightGreen : Color.Yellow;
@@ -1211,6 +1222,7 @@ public partial class MainForm : Form
 
         _openBtn.Enabled = false;
         _openCsvBtn.Visible = false;
+        _saveStatusLabel.Hide();
         _statusLabel.Text = "\u041e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0430...";
         _statusLabel.ForeColor = Color.Orange;
         _logBox.Clear();
@@ -1283,6 +1295,7 @@ public partial class MainForm : Form
         }
 
         _lastCsvPath = csvPath;
+        ShowSavedStatus(csvPath);
 
         _statusLabel.Text = $"\u0424\u0430\u0439\u043b\u043e\u0432: {pdfPaths.Length}, строк: {totalPages}, декодировано: {totalDecoded}, ошибок: {totalFailed}";
         _statusLabel.ForeColor = totalFailed == 0 ? Color.LightGreen : Color.Yellow;
