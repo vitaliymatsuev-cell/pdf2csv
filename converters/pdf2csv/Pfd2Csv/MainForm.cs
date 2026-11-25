@@ -29,6 +29,8 @@ public partial class MainForm : Form
     private readonly Button _updateBtn;
     private readonly GroupBox _fieldsBox;
     private readonly Label _templateIdHint;
+    private readonly Label _saveStatusLabel;
+    private string _savedFilePath = "";
     private readonly Dictionary<string, Control> _fieldControls = new();
     private readonly List<(string Inn, string Supplier)> _innList = new();
     private readonly ToolTip _toolTip = new();
@@ -203,6 +205,30 @@ public partial class MainForm : Form
             ForeColor = Color.White,
             TextAlign = ContentAlignment.MiddleCenter
         };
+
+        _saveStatusLabel = new Label
+        {
+            Text = "",
+            Dock = DockStyle.Bottom,
+            Height = 22,
+            Font = new Font("Segoe UI", 8.5f),
+            BackColor = Color.FromArgb(46, 125, 50),
+            ForeColor = Color.White,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(10, 0, 0, 0),
+            Cursor = Cursors.Hand
+        };
+        _toolTip.SetToolTip(_saveStatusLabel, "\u041d\u0430\u0436\u043c\u0438\u0442\u0435, \u0447\u0442\u043e\u0431\u044b \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043f\u043e\u043b\u043d\u044b\u0439 \u043f\u0443\u0442\u044c \u043a \u0444\u0430\u0439\u043b\u0443");
+        _saveStatusLabel.Click += (_, _) =>
+        {
+            if (!string.IsNullOrEmpty(_savedFilePath) && File.Exists(_savedFilePath))
+            {
+                try { Clipboard.SetText(_savedFilePath); }
+                catch { }
+                _saveStatusLabel.Text = $"\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e: {Path.GetFileName(_savedFilePath)} \u2014 \u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u043e";
+            }
+        };
+        _saveStatusLabel.Visible = false;
 
         _inputPanel = new Panel
         {
@@ -505,6 +531,7 @@ public partial class MainForm : Form
         _inputPanel.Controls.Add(inputLabel);
         Controls.Add(_inputPanel);
         Controls.Add(_statusLabel);
+        Controls.Add(_saveStatusLabel);
         Controls.Add(_openCsvBtn);
         Controls.Add(_openBtn);
         Controls.Add(_titleLabel);
@@ -845,8 +872,15 @@ public partial class MainForm : Form
         // Add "order_" prefix
         string fileName = $"order_{baseName}.xml";
 
-        using (var frm = new XmlPreviewForm(xml, products.Count, fileName))
-            frm.ShowDialog(this);
+        using var frm = new XmlPreviewForm(xml, products.Count, fileName);
+        frm.ShowDialog(this);
+
+        // Use the real path chosen in the Save dialog (if any) so clipboard copy works.
+        _savedFilePath = frm.SavedFilePath.Length > 0
+            ? frm.SavedFilePath
+            : Path.Combine(AppContext.BaseDirectory, fileName);
+        _saveStatusLabel.Text = $"\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e: {Path.GetFileName(_savedFilePath)}";
+        _saveStatusLabel.Show();
 
         Log($"\u0418\u0442\u043e\u0433: XML \u0441\u0444\u043e\u0440\u043c\u0438\u0440\u043e\u0432\u0430\u043d, \u043f\u043e\u0437\u0438\u0446\u0438\u0439 {products.Count}, \u043e\u0448\u0438\u0431\u043e\u043a XSD: {schemaErrors.Count}, \u043e\u0448\u0438\u0431\u043e\u043a \u0432\u0432\u043e\u0434\u0430: {errors.Count}");
         Log(new string('-', 40));

@@ -7,6 +7,11 @@ public class XmlPreviewForm : Form
     private readonly TextBox _xmlBox;
     private readonly Label _statusLabel;
     private readonly string _fileName;
+    private readonly ToolTip _toolTip = new();
+    private string _savedFilePath = "";
+
+    /// <summary>Полный путь к файлу, сохранённому через диалог (пусто, если не сохраняли).</summary>
+    public string SavedFilePath => _savedFilePath;
 
     public XmlPreviewForm(string xml, int count, string fileName = "order.xml")
     {
@@ -78,6 +83,25 @@ public class XmlPreviewForm : Form
         _xmlBox.Text = xml;
         _statusLabel.ForeColor = Color.FromArgb(60, 60, 60);
         _statusLabel.Text = $"\u043f\u043e\u0437\u0438\u0446\u0438\u0439: {count}";
+
+        // Click on the green "Сохранено: <file>" label copies the full path to clipboard
+        _statusLabel.Click += (_, _) => CopySavedPathToClipboard();
+    }
+
+    private void CopySavedPathToClipboard()
+    {
+        if (_savedFilePath.Length == 0 || !File.Exists(_savedFilePath))
+            return;
+        try
+        {
+            Clipboard.SetText(_savedFilePath);
+            _statusLabel.Text = $"\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e: {Path.GetFileName(_savedFilePath)} \u2014 \u043f\u0443\u0442\u044c \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d";
+        }
+        catch
+        {
+            _statusLabel.ForeColor = Color.Red;
+            _statusLabel.Text = "\u041e\u0448\u0438\u0431\u043a\u0430 \u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u044f \u0432 \u0431\u0443\u0444\u0435\u0440 \u043e\u0431\u043c\u0435\u043d\u0430";
+        }
     }
 
     private static Button MakeButton(string text, Color back) => new()
@@ -125,8 +149,11 @@ public class XmlPreviewForm : Form
         try
         {
             File.WriteAllText(dlg.FileName, _xmlBox.Text, new UTF8Encoding(false));
+            _savedFilePath = Path.GetFullPath(dlg.FileName);
             _statusLabel.ForeColor = Color.Green;
-            _statusLabel.Text = $"\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e: {Path.GetFileName(dlg.FileName)}";
+            _statusLabel.Cursor = Cursors.Hand;
+            _statusLabel.Text = $"\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e: {Path.GetFileName(_savedFilePath)}";
+            _toolTip.SetToolTip(_statusLabel, "\u041d\u0430\u0436\u043c\u0438\u0442\u0435, \u0447\u0442\u043e\u0431\u044b \u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043f\u043e\u043b\u043d\u044b\u0439 \u043f\u0443\u0442\u044c \u043a \u0444\u0430\u0439\u043b\u0443");
         }
         catch (Exception ex)
         {
