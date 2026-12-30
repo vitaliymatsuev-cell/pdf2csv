@@ -366,7 +366,8 @@ public partial class MainForm : Form
             Text = "\u0414\u0430\u043d\u043d\u044b\u0435: \u0410\u0440\u0442\u0438\u043a\u0443\u043b [\u043d\u0435\u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u0435\u043d];GTIN;\u041a\u043e\u043b-\u0432\u043e:",
             Dock = DockStyle.Top,
             Height = 18,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+            Padding = new Padding(4, 0, 0, 0)
         };
 
         int fieldRows = (XmlFields.Length + 1) / 2;
@@ -405,7 +406,8 @@ public partial class MainForm : Form
             {
                 Text = title,
                 Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleLeft
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(4, 0, 0, 0)
             };
 
             Control ctl;
