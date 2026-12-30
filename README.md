@@ -1,6 +1,8 @@
-﻿# Pdf2Csv (PDF → CSV / XML для Честного знака)
+# Pdf2Csv (PDF → CSV / XML для Честного знака)
 
 WinForms-приложение на C# / .NET 8 для Windows: читает PDF с этикетками DataMatrix, декодирует коды маркировки и сохраняет результат в CSV, а также формирует XML-заказ кодов маркировки (СУЗ/Честный знак) по схеме `oms_order.xsd`.
+
+![Главное окно Pdf2Csv](converters/pdf2csv/docs/main-window.png)
 
 ## Основные возможности
 
