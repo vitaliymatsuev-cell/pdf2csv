@@ -9,10 +9,10 @@ samples_heic/
 bin/
 obj/
 
-# Pfd2Csv deployment packages
-converters/pdf2csv/Pfd2Csv/Pfd2Csv.zip
-converters/pdf2csv/Pfd2Csv/Pfd2Csv_latest.zip
-converters/pdf2csv/Pfd2Csv/Pfd2Csv_SFX.exe
-converters/pdf2csv/Pfd2Csv/Pfd2Csv_SFX.old
+# Pdf2Csv deployment packages
+converters/pdf2csv/Pdf2Csv/Pdf2Csv.zip
+converters/pdf2csv/Pdf2Csv/Pdf2Csv_latest.zip
+converters/pdf2csv/Pdf2Csv/Pdf2Csv_SFX.exe
+converters/pdf2csv/Pdf2Csv/Pdf2Csv_SFX.old
 converters/pdf2csv/*.xlsx
 converters/pdf2csv/*~.*

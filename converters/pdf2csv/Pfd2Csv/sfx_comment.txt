@@ -1,6 +1,0 @@
-Title=Pfd2Csv
-Path=%USERPROFILE%\Desktop\Pfd2Csv
-Overwrite=1
-----
-Pfd2Csv - self-extracting archive. Files are extracted to
-C:\Users\user\Desktop\Pfd2Csv by default.

@@ -1,10 +1,10 @@
-﻿param(
-    [string]$ProjectPath = "C:\WWW_OSPanel\domains\parser.hola\converters\pdf2csv\Pfd2Csv\Pfd2Csv.csproj",
+param(
+    [string]$ProjectPath = "C:\WWW_OSPanel\domains\parser.hola\converters\pdf2csv\Pdf2Csv\Pdf2Csv.csproj",
     [string]$Config = "Release",
     [switch]$Deploy
 )
 
-$versionFile = "C:\WWW_OSPanel\domains\parser.hola\converters\pdf2csv\Pfd2Csv\version.txt"
+$versionFile = "C:\WWW_OSPanel\domains\parser.hola\converters\pdf2csv\Pdf2Csv\version.txt"
 
 # Read current version
 $currentVersion = Get-Content $versionFile -Raw -ErrorAction Stop
@@ -50,7 +50,7 @@ if ($versionParts.Length -eq 3) {
 Write-Host "New version: $newVersion"
 
 # Copy version.txt to output directory
-$outputDir = "C:\WWW_OSPanel\domains\parser.hola\converters\pdf2csv\Pfd2Csv\bin\Release\net8.0-windows"
+$outputDir = "C:\WWW_OSPanel\domains\parser.hola\converters\pdf2csv\Pdf2Csv\bin\Release\net8.0-windows"
 Copy-Item $versionFile -Destination $outputDir -Force
 
 Write-Host "Version updated and copied to output directory."

@@ -1,7 +1,7 @@
 using UglyToad.PdfPig.Content;
 using ZXing;
 
-namespace Pfd2Csv;
+namespace Pdf2Csv;
 
 public static class Decoder
 {

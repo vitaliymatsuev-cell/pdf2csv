@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Pfd2Csv;
+namespace Pdf2Csv;
 
 public class XmlPreviewForm : Form
 {

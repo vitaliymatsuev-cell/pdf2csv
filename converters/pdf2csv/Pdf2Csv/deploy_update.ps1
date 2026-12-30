@@ -1,10 +1,10 @@
-﻿param(
+param(
     [string]$Source = "",
-    [string]$ZipName = "Pfd2Csv_latest.zip",
+    [string]$ZipName = "Pdf2Csv_latest.zip",
     [string]$FtpHost = "maksto.ucoz.ua",
     [string]$FtpUser = "amaksto",
     [string]$FtpPass = "adminn",
-    [string]$FtpDir = "uploads/Pfd2Csv",
+    [string]$FtpDir = "uploads/Pdf2Csv",
     [switch]$NoUpload
 )
 

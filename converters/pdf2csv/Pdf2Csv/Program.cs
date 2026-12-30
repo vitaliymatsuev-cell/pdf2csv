@@ -1,4 +1,4 @@
-namespace Pfd2Csv;
+namespace Pdf2Csv;
 
 static class Program
 {
@@ -11,7 +11,7 @@ static class Program
         bool createdNew;
         try
         {
-            _mutex = new Mutex(true, @"Local\Pfd2Csv_SingleInstance", out createdNew);
+            _mutex = new Mutex(true, @"Local\Pdf2Csv_SingleInstance", out createdNew);
         }
         catch (AbandonedMutexException)
         {
@@ -22,7 +22,7 @@ static class Program
         {
             MessageBox.Show(
                 "Приложение уже запущено.\r\n\r\nВторой экземпляр не может быть запущен.",
-                "Pfd2Csv",
+                "Pdf2Csv",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
             return;

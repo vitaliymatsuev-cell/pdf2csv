@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
@@ -7,7 +7,7 @@ using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 
-namespace Pfd2Csv;
+namespace Pdf2Csv;
 
 public partial class MainForm : Form
 {
@@ -728,7 +728,7 @@ public partial class MainForm : Form
         string path = Path.Combine(AppContext.BaseDirectory, "template_ids.csv");
         if (!File.Exists(path))
         {
-            MessageBox.Show("\u0424\u0430\u0439\u043b template_ids.csv \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d.", "Pfd2Csv", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show("\u0424\u0430\u0439\u043b template_ids.csv \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d.", "Pdf2Csv", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         _templateIdsEdited = true;
@@ -1445,7 +1445,7 @@ public partial class MainForm : Form
         string path = Path.Combine(AppContext.BaseDirectory, PxValuesFileName);
         if (!File.Exists(path))
         {
-            MessageBox.Show("\u0424\u0430\u0439\u043b px_values.txt \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d.", "Pfd2Csv", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show("\u0424\u0430\u0439\u043b px_values.txt \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d.", "Pdf2Csv", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         _pxValuesEdited = true;
@@ -1544,7 +1544,7 @@ public partial class MainForm : Form
         // FtpWebRequest is used because HttpClient does not support ftp://
         return await Task.Run(() =>
         {
-            var req = (FtpWebRequest)WebRequest.Create("ftp://maksto.ucoz.ua/uploads/Pfd2Csv/version.txt");
+            var req = (FtpWebRequest)WebRequest.Create("ftp://maksto.ucoz.ua/uploads/Pdf2Csv/version.txt");
             req.Method = WebRequestMethods.Ftp.DownloadFile;
             req.Credentials = new NetworkCredential("amaksto", "adminn");
             req.UsePassive = true;
@@ -1619,7 +1619,7 @@ public partial class MainForm : Form
 
         try
         {
-            string zipUrl = "ftp://maksto.ucoz.ua/uploads/Pfd2Csv/Pfd2Csv_latest.zip";
+            string zipUrl = "ftp://maksto.ucoz.ua/uploads/Pdf2Csv/Pdf2Csv_latest.zip";
 
             // Get current version
             string currentVersion = _currentVersion;
@@ -1647,7 +1647,7 @@ public partial class MainForm : Form
             _logBox.AppendText($"Найдено обновление: {currentVersion} \u2192 {remoteVersion}\r\n");
             _logBox.AppendText("Загрузка архива...\r\n");
 
-            string tempZip = Path.Combine(Path.GetTempPath(), "Pfd2Csv_update.zip");
+            string tempZip = Path.Combine(Path.GetTempPath(), "Pdf2Csv_update.zip");
             await Task.Run(() =>
             {
                 var req = (FtpWebRequest)WebRequest.Create(zipUrl);
@@ -1664,7 +1664,7 @@ public partial class MainForm : Form
             _logBox.AppendText($"Архив скачан: {tempZip}\r\n");
             _logBox.AppendText("Распаковка...\r\n");
 
-            string extractDir = Path.Combine(Path.GetTempPath(), "Pfd2Csv_update");
+            string extractDir = Path.Combine(Path.GetTempPath(), "Pdf2Csv_update");
             if (Directory.Exists(extractDir))
                 Directory.Delete(extractDir, true);
             Directory.CreateDirectory(extractDir);
@@ -1674,7 +1674,7 @@ public partial class MainForm : Form
             _logBox.AppendText("Замена файлов (через хелпер)...\r\n");
 
             // Create helper batch file to replace files after app exits
-            string helperPath = Path.Combine(Path.GetTempPath(), "Pfd2Csv_UpdateHelper.cmd");
+            string helperPath = Path.Combine(Path.GetTempPath(), "Pdf2Csv_UpdateHelper.cmd");
             string appDir = AppContext.BaseDirectory;
             string helperContent = $@"@echo off
 timeout /t 10 /nobreak >nul
